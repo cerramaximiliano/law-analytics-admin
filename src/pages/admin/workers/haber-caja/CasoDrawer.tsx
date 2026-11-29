@@ -24,12 +24,13 @@ import {
 	alpha,
 	useTheme,
 } from "@mui/material";
-import { Add, CloseCircle, ExportSquare, Trash } from "iconsax-react";
+import { Add, CloseCircle, Copy, ExportSquare, Trash } from "iconsax-react";
 import { useSnackbar } from "notistack";
 import HcRelevamientoService, { CasoDetalle, COMPONENTES, Correcciones, EstadoRevision, Tiempo, Tiempos } from "api/hcRelevamiento";
 import { STALE_AMBER, headerBorder } from "themes/dashboardTokens";
 import { EstadoChip, MotivoChip, fmtFechaHora, fmtNum, headSx, isoDia, COLOR_ESTADO, GRIS } from "./comun";
 import { ListaCargas, SubirPrpa } from "./CargaPrpa";
+import LecturaDiagnostico from "./LecturaDiagnostico";
 import { formatPercent } from "utils/format";
 
 interface Props {
@@ -48,7 +49,9 @@ const FECHAS = [
 const IMPRESOS = [
 	["sumatoriaDep", "Sumatoria"],
 	["W", "W"],
+	["sumatoriaAut", "Sumatoria autónomos"],
 	["R", "R"],
+	["ingresoBase", "Ingreso base"],
 	["PBU", "PBU"],
 	["PC", "PC"],
 	["PAP", "PAP"],
@@ -66,6 +69,7 @@ const CLASES = [
 ] as const;
 
 type FilaForm = { periodo: string; hasta: string; meses: string; importe: string; moneda: string; dudosa?: boolean; pagina?: number };
+type CategoriaForm = { desde: string; hasta: string; meses: string; categoria: string; renta: string; dudosa?: boolean; pagina?: number };
 type TiempoForm = { a: string; m: string; d: string };
 type TiemposForm = Record<"antes" | "despues", Record<"dep" | "aut" | "sim", TiempoForm>> & { total: TiempoForm };
 
@@ -99,6 +103,8 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 	const [tiempos, setTiempos] = useState<TiemposForm>(tiemposForm());
 	const [moratoria, setMoratoria] = useState(false);
 	const [filas, setFilas] = useState<FilaForm[]>([]);
+	const [categorias, setCategorias] = useState<CategoriaForm[]>([]);
+	const [tipoPrestacion, setTipoPrestacion] = useState("");
 	const [nota, setNota] = useState("");
 	const [tocado, setTocado] = useState<Record<string, boolean>>({});
 	const tocar = (k: string) => setTocado((x) => ({ ...x, [k]: true }));
@@ -115,7 +121,7 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 				const p = d.prpa;
 				const c = d.revision?.estado === "corregida" ? d.revision.correcciones || {} : {};
 				const f: Record<string, string> = {};
-				for (const [k] of FECHAS) f[k] = c.fechas?.[k] || isoDia(p?.fechas?.[k]);
+				for (const k of [...FECHAS.map(([x]) => x), "fallecimiento"] as const) f[k] = c.fechas?.[k] || isoDia(p?.fechas?.[k]);
 				setFechas(f);
 				const im: Record<string, string> = {};
 				for (const [k] of IMPRESOS) {
@@ -145,6 +151,27 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 							pagina: r.pagina,
 					  }));
 				setFilas(fl);
+				const mes = (v?: string | null) => (v ? String(v).slice(0, 7) : "");
+				setCategorias(
+					c.categorias?.length
+						? c.categorias.map((k) => ({
+								desde: k.desde,
+								hasta: k.hasta || "",
+								meses: k.meses ? String(k.meses) : "",
+								categoria: k.categoria || "",
+								renta: k.renta ? String(k.renta) : "",
+						  }))
+						: (p?.categoriasAutonomo || []).map((k) => ({
+								desde: mes(k.desde),
+								hasta: mes(k.hasta),
+								meses: k.meses ? String(k.meses) : "",
+								categoria: k.categoria || "",
+								renta: k.renta ? String(k.renta) : "",
+								dudosa: k.dudosa,
+								pagina: k.pagina,
+						  })),
+				);
+				setTipoPrestacion(c.tipoPrestacion || p?.tipoPrestacion || "");
 				setNota(d.revision?.nota || "");
 				setTocado(Object.fromEntries(Object.keys(c).map((k) => [k === "periodoDep" ? "periodo" : k, true])));
 			} catch (err: any) {
@@ -164,6 +191,25 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 
 	const ev = data?.evaluacion;
 	const p = data?.prpa;
+	const esPension = /pensi/i.test(p?.tipoPrestacion || "") || !!ev?.pension || !!fechas.fallecimiento;
+	const identificacion = useMemo(() => {
+		const numero = data?.causa?.number ?? p?.causaNumber;
+		const anio = data?.causa?.year ?? p?.causaYear;
+		const juz = data?.causa?.juzgado ?? p?.juzgado;
+		const sec = data?.causa?.secretaria ?? p?.secretaria;
+		const paginas = p?.hoja?.paginas || [];
+		return {
+			expediente: numero ? `${data?.causa?.fuero || p?.fuero || "CSS"} ${numero}/${anio ?? "—"}` : "",
+			juzgado: [juz ? `Juzgado ${juz}` : "", sec ? `Secretaría ${sec}` : ""].filter(Boolean).join(", "),
+			constancia: [
+				p?.movFecha ? `movimiento del ${isoDia(p.movFecha).split("-").reverse().join("/")}` : "",
+				p?.movOrigen ? `origen ${p.movOrigen}` : "",
+				paginas.length ? `páginas ${paginas.join(", ")} del PDF` : "",
+			]
+				.filter(Boolean)
+				.join(" · "),
+		};
+	}, [data, p]);
 	const huecos: string[] = p?.calidad?.controles?.filas?.huecos || [];
 
 	const guardar = async (estado: EstadoRevision) => {
@@ -188,6 +234,17 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 				};
 			}
 			if (tocado.moratoria) c.moratoria = moratoria;
+			if (tocado.tipoPrestacion && tipoPrestacion.trim()) c.tipoPrestacion = tipoPrestacion.trim();
+			if (tocado.categorias)
+				c.categorias = categorias
+					.filter((k) => k.desde)
+					.map((k) => ({
+						desde: k.desde,
+						hasta: k.hasta || undefined,
+						meses: Number(k.meses) > 0 ? Number(k.meses) : undefined,
+						categoria: k.categoria.trim() || undefined,
+						renta: Number(k.renta) > 0 ? Number(k.renta) : undefined,
+					}));
 			if (tocado.filas)
 				c.filas = filas
 					.filter((f) => f.periodo && Number(f.importe) > 0)
@@ -273,11 +330,62 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 								</Link>
 							)}
 							<Typography variant="caption" color="text.secondary">
-								{p?.causaNumber ? `Causa ${p.causaNumber}/${p.causaYear}` : ""}{" "}
-								{p?.ocr?.paginas ? `· ${p.ocr.paginas} páginas con OCR` : ""} · extraído {fmtFechaHora(p?.extraidoEn)} · evaluado{" "}
+								{p?.ocr?.paginas ? `${p.ocr.paginas} páginas con OCR · ` : ""}extraído {fmtFechaHora(p?.extraidoEn)} · evaluado{" "}
 								{fmtFechaHora(ev?.evaluadoEn)}
 							</Typography>
 						</Stack>
+
+						{p && (
+							<Paper variant="outlined" sx={{ mt: 1.5, p: 1.5, borderColor: headerBorder(isDark) }}>
+								<Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
+									<Box sx={{ minWidth: 0 }}>
+										<Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>
+											Expediente
+										</Typography>
+										<Typography variant="body1" sx={{ fontFamily: "monospace", fontWeight: 700 }}>
+											{identificacion.expediente || "—"}
+										</Typography>
+										<Typography variant="body2" sx={{ wordBreak: "break-word" }}>
+											{data.causa?.caratula || "—"}
+										</Typography>
+										<Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+											{[
+												identificacion.juzgado,
+												data.causa?.objeto,
+												p.tipoPrestacion ? `Prestación: ${p.tipoPrestacion}` : "",
+												p.moratoria ? "con moratoria" : "",
+											]
+												.filter(Boolean)
+												.join(" · ")}
+										</Typography>
+										<Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5, wordBreak: "break-all" }}>
+											Constancia <span style={{ fontFamily: "monospace" }}>{p._id}</span>
+											{identificacion.constancia ? ` · ${identificacion.constancia}` : ""}
+										</Typography>
+										{(data.beneficios || []).length > 1 && (
+											<Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+												El expediente tiene {data.beneficios!.length} beneficios:{" "}
+												{data.beneficios!.map((b) => `FAD ${b.fadMes} (${b.estado})`).join(", ")}
+											</Typography>
+										)}
+									</Box>
+									<Tooltip title="Copiar expediente y carátula">
+										<IconButton
+											size="small"
+											aria-label="Copiar expediente y carátula"
+											onClick={() => {
+												navigator.clipboard
+													?.writeText([identificacion.expediente, data.causa?.caratula, identificacion.juzgado].filter(Boolean).join(" — "))
+													.then(() => enqueueSnackbar("Copiado", { variant: "success" }))
+													.catch(() => enqueueSnackbar("No se pudo copiar", { variant: "warning" }));
+											}}
+										>
+											<Copy size={16} />
+										</IconButton>
+									</Tooltip>
+								</Stack>
+							</Paper>
+						)}
 
 						{data.reemplazo && (
 							<Alert
@@ -309,6 +417,13 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 								{ev.revision.detalle.huecos} meses sin fila · {ev.revision.detalle.dudosas} filas dudosas · diferencia con la sumatoria
 								impresa {fmtNum(ev.revision.detalle.difSumaDep)}
 							</Alert>
+						)}
+
+						{data.diagnostico && (
+							<>
+								{seccion("Lectura de la constancia: extraído y faltante")}
+								<LecturaDiagnostico dg={data.diagnostico} isDark={isDark} />
+							</>
 						)}
 
 						{seccion("Resultado del motor")}
@@ -406,7 +521,7 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 
 						{seccion("Fechas", marcaTocado("fechas"))}
 						<Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-							{FECHAS.map(([k, label]) => (
+							{[...FECHAS, ...(esPension ? ([["fallecimiento", "Fallecimiento"]] as const) : [])].map(([k, label]) => (
 								<TextField
 									key={k}
 									size="small"
@@ -667,6 +782,138 @@ export default function CasoDrawer({ id: idInicial, onClose, onGuardado }: Props
 						>
 							Agregar fila
 						</Button>
+
+						{seccion(
+							`Categorías de autónomos (${categorias.length} renglones)`,
+							<>
+								{marcaTocado("categorias")}
+								<Typography variant="caption" color="text.secondary">
+									período con «hasta» o con la cantidad de meses; la letra de la categoría o, si no se lee, la renta impresa
+								</Typography>
+							</>,
+						)}
+						{!!categorias.length && (
+							<Paper variant="outlined" sx={{ borderColor: headerBorder(isDark), maxHeight: 320, overflow: "auto" }}>
+								<Table size="small" stickyHeader>
+									<TableHead>
+										<TableRow sx={headSx(isDark)}>
+											<TableCell>Desde</TableCell>
+											<TableCell>Hasta</TableCell>
+											<TableCell>Meses</TableCell>
+											<TableCell>Categoría</TableCell>
+											<TableCell>Renta</TableCell>
+											<TableCell>Pág.</TableCell>
+											<TableCell />
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{categorias.map((k, i) => {
+											const set = (campo: keyof CategoriaForm, v: string) => {
+												setCategorias((xs) => xs.map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
+												tocar("categorias");
+											};
+											const incompleta = !k.desde || (!k.hasta && !(Number(k.meses) > 0)) || (!k.categoria && !(Number(k.renta) > 0));
+											return (
+												<TableRow key={i} sx={k.dudosa || incompleta ? { bgcolor: alpha(STALE_AMBER, isDark ? 0.14 : 0.1) } : undefined}>
+													<TableCell>
+														<TextField
+															inputProps={{ "aria-label": `Desde, categoría ${i + 1}` }}
+															size="small"
+															type="month"
+															value={k.desde}
+															onChange={(e) => set("desde", e.target.value)}
+															sx={{ width: 150, ...numSx }}
+														/>
+													</TableCell>
+													<TableCell>
+														<TextField
+															inputProps={{ "aria-label": `Hasta, categoría ${i + 1}` }}
+															size="small"
+															type="month"
+															value={k.hasta}
+															onChange={(e) => set("hasta", e.target.value)}
+															sx={{ width: 150, ...numSx }}
+														/>
+													</TableCell>
+													<TableCell>
+														<TextField
+															inputProps={{ "aria-label": `Meses, categoría ${i + 1}`, min: 1 }}
+															size="small"
+															type="number"
+															value={k.meses}
+															onChange={(e) => set("meses", e.target.value)}
+															sx={{ width: 70, ...numSx }}
+														/>
+													</TableCell>
+													<TableCell>
+														<TextField
+															inputProps={{ "aria-label": `Categoría, renglón ${i + 1}`, maxLength: 6 }}
+															size="small"
+															value={k.categoria}
+															onChange={(e) => set("categoria", e.target.value.toUpperCase())}
+															sx={{ width: 80, ...numSx }}
+														/>
+													</TableCell>
+													<TableCell>
+														<TextField
+															inputProps={{ "aria-label": `Renta, categoría ${i + 1}`, step: "any" }}
+															size="small"
+															type="number"
+															value={k.renta}
+															onChange={(e) => set("renta", e.target.value)}
+															sx={{ width: 130, ...numSx }}
+														/>
+													</TableCell>
+													<TableCell sx={{ fontFamily: "monospace", fontSize: "0.75rem" }}>
+														{k.pagina ?? ""}
+														{k.dudosa ? " ⚠" : ""}
+													</TableCell>
+													<TableCell>
+														<Tooltip title="Quitar renglón">
+															<IconButton
+																size="small"
+																aria-label={`Quitar la categoría ${i + 1}`}
+																onClick={() => {
+																	setCategorias((xs) => xs.filter((_, j) => j !== i));
+																	tocar("categorias");
+																}}
+															>
+																<Trash size={14} />
+															</IconButton>
+														</Tooltip>
+													</TableCell>
+												</TableRow>
+											);
+										})}
+									</TableBody>
+								</Table>
+							</Paper>
+						)}
+						<Button
+							size="small"
+							startIcon={<Add size={16} />}
+							sx={{ mt: 1 }}
+							onClick={() => {
+								setCategorias((xs) => [...xs, { desde: "", hasta: "", meses: "", categoria: "", renta: "" }]);
+								tocar("categorias");
+							}}
+						>
+							Agregar categoría
+						</Button>
+
+						{seccion("Tipo de prestación", marcaTocado("tipoPrestacion"))}
+						<TextField
+							size="small"
+							label="Como figura en la cabecera"
+							placeholder="PBU/PC/PAP, PENSION DIRECTA, RETIRO TRANS. INVALIDEZ…"
+							value={tipoPrestacion}
+							onChange={(e) => {
+								setTipoPrestacion(e.target.value);
+								tocar("tipoPrestacion");
+							}}
+							inputProps={{ maxLength: 80 }}
+							sx={{ width: { xs: "100%", sm: 420 } }}
+						/>
 
 						{seccion("Nota")}
 						<TextField

@@ -8,9 +8,10 @@ import CasosTable from "./CasosTable";
 import ReglasTab from "./ReglasTab";
 import CargasTab from "./CargasTab";
 import BlueCorpTab from "./BlueCorpTab";
+import BeneficiosRevisionTab from "./BeneficiosRevisionTab";
 
 // Slugs del tab en la URL (?tab=...)
-const TABS = ["resumen", "revision", "casos", "bluecorp", "cargas", "reglas"] as const;
+const TABS = ["resumen", "insumo", "revision", "casos", "bluecorp", "cargas", "reglas"] as const;
 const BASE_REVISION: CasosParams = { fuente: "detalleBeneficio", revision: "requerida" };
 const BASE_CASOS: CasosParams = {};
 
@@ -48,6 +49,7 @@ export default function HaberCajaRelevamientoPage() {
 				</Stack>
 				<Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile>
 					<Tab value="resumen" label="Resumen" />
+					<Tab value="insumo" label="En revisión (insumo)" />
 					<Tab value="revision" label="Revisión manual" />
 					<Tab value="casos" label="Casos" />
 					<Tab value="bluecorp" label="BlueCorp" />
@@ -55,6 +57,7 @@ export default function HaberCajaRelevamientoPage() {
 					<Tab value="reglas" label="Reglas y desvíos" />
 				</Tabs>
 				{tab === "resumen" && <ResumenTab />}
+				{tab === "insumo" && <BeneficiosRevisionTab />}
 				{tab === "revision" && <CasosTable base={BASE_REVISION} modoRevision />}
 				{tab === "casos" && <CasosTable base={BASE_CASOS} />}
 				{tab === "bluecorp" && <BlueCorpTab />}

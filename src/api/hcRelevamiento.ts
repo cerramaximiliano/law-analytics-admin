@@ -192,9 +192,36 @@ export interface FilaPrpa {
 	crudo?: string;
 }
 
+export interface CategoriaAutonomo {
+	desde?: string | null;
+	hasta?: string | null;
+	categoria?: string | null;
+	meses?: number | null;
+	renta?: number | null;
+	pagina?: number;
+	dudosa?: boolean;
+}
+
+export interface ConceptoLiquidado {
+	codigo?: string;
+	concepto?: string;
+	importe?: number | null;
+	clave?: string;
+	signo?: number;
+}
+
 export interface PrpaDetalle {
 	_id: string;
 	fuente: string;
+	docKey?: string;
+	causaId?: string;
+	juzgado?: number | null;
+	secretaria?: number | null;
+	hojaIdx?: number;
+	movOrigen?: string;
+	version?: string;
+	categoriasAutonomo?: CategoriaAutonomo[];
+	hoja?: { paginas?: number[]; conceptos?: { mensual?: ConceptoLiquidado[]; retroactivo?: ConceptoLiquidado[] } };
 	fechas?: Record<string, string | null>;
 	impresos?: Impresos & Record<string, unknown>;
 	tiempos?: { informado?: Tiempos; tomado?: Tiempos };
@@ -217,8 +244,11 @@ export interface PrpaDetalle {
 }
 
 export interface Correcciones {
-	fechas?: Partial<Record<"fad" | "cese" | "solicitud" | "alta" | "acuerdo", string>>;
-	impresos?: Partial<Record<"W" | "R" | "sumatoriaDep" | "PBU" | "PC" | "PAP", number | null>>;
+	fechas?: Partial<Record<"fad" | "cese" | "solicitud" | "alta" | "acuerdo" | "fallecimiento", string>>;
+	impresos?: Partial<Record<"W" | "R" | "sumatoriaDep" | "sumatoriaAut" | "ingresoBase" | "PBU" | "PC" | "PAP", number | null>>;
+	/** categorías de autónomos transcriptas: período (desde y hasta o meses) y la letra o la renta impresa */
+	categorias?: { desde: string; hasta?: string; meses?: number; categoria?: string; renta?: number }[];
+	tipoPrestacion?: string;
 	periodoDep?: { desde: string; hasta: string };
 	tiempos?: Tiempos;
 	filas?: { periodo: string; importe: number; moneda?: string; hasta?: string; meses?: number }[];
@@ -283,6 +313,93 @@ export interface CargasResponse {
 	pages: number;
 }
 
+// ── Lectura campo por campo y beneficios en revisión (estado «insumo») ─────────────────────────────────────────────
+export type EstadoCampo = "leido" | "dudoso" | "falta" | "corregido" | "no_aplica";
+
+export const ESTADO_CAMPO_LABEL: Record<EstadoCampo, string> = {
+	leido: "Leído",
+	dudoso: "Dudoso",
+	falta: "Falta",
+	corregido: "Corregido a mano",
+	no_aplica: "No aplica",
+};
+
+export interface CampoLectura {
+	grupo: "fechas" | "prestacion" | "tiempos" | "impresos";
+	clave: string;
+	etiqueta: string;
+	valor: string | number | boolean | null;
+	estado: EstadoCampo;
+	/** por qué falta o es dudoso */
+	motivo?: string;
+	/** sin este dato el evaluador no puede juzgar el caso */
+	requerido?: boolean;
+	/** lo que se había leído, cuando el revisor lo corrigió */
+	leido?: string | number | boolean | null;
+	/** nota del evaluador sobre el componente que sale de este dato */
+	evaluador?: string;
+}
+
+export interface BloqueFilas {
+	leidas: number | null;
+	esperadas: number | null;
+	huecos: string[];
+	dudosas: string[];
+	nDudosas: number;
+	sinActualizado: number;
+	fueraDelPeriodo: number;
+	fechasInconsistentes: number;
+	suma: number | null;
+	sumaImpresa: number | null;
+	diferencia: number | null;
+	sumaCierra: boolean | null;
+	estado: EstadoCampo;
+	motivos: string[];
+	corregidas?: number;
+}
+
+export interface BloqueCategorias {
+	leidas: number | null;
+	nDudosas: number;
+	sinCategoria: number | null;
+	sinPeriodo: number | null;
+	suma: number | null;
+	sumaImpresa: number | null;
+	diferencia: number | null;
+	sumaCierra: boolean | null;
+	estado: EstadoCampo;
+	motivos: string[];
+	corregidas?: number;
+}
+
+export interface BloqueConceptos {
+	n: number | null;
+	calculado: number | null;
+	impreso: number | null;
+	cierra: boolean | null;
+	estado: EstadoCampo;
+	motivo?: string;
+}
+
+export interface DiagnosticoLectura {
+	campos: CampoLectura[];
+	bloques: { filas: BloqueFilas; categorias: BloqueCategorias; conceptos: { mensual: BloqueConceptos; retroactivo: BloqueConceptos } };
+	resumen: { leidos: number; dudosos: number; faltan: number; corregidos: number };
+	faltan: string[];
+	dudosos: string[];
+}
+
+export interface CausaIdentificacion {
+	_id: string;
+	number?: number;
+	year?: number;
+	caratula?: string;
+	juzgado?: number | null;
+	secretaria?: number | null;
+	fuero?: string;
+	objeto?: string;
+}
+
 export interface CasoDetalle {
 	evaluacion: CasoListItem | null;
 	prpa: PrpaDetalle | null;
@@ -290,6 +407,91 @@ export interface CasoDetalle {
 	cargas?: Carga[];
 	/** id del PRPA que reemplazó a esta lectura (carga del original) */
 	reemplazo?: string | null;
+	/** identificadores de la causa (expediente, carátula, juzgado) */
+	causa?: CausaIdentificacion | null;
+	/** beneficios que el registro por causa le conoce al expediente, con su constancia canónica */
+	beneficios?: { fadMes: string; canonica: string; estado: string; copias: number }[];
+	/** lo leído campo por campo: qué se extrajo, qué es dudoso y qué falta (solo constancias) */
+	diagnostico?: DiagnosticoLectura | null;
+}
+
+export type ClasePrestacion = "general" | "moratoria" | "pension" | "invalidez" | "anticipada" | "edad_avanzada" | "otra" | "sin_leer";
+
+/** Beneficio en revisión: la constancia canónica del beneficio, con los identificadores de la causa y de la constancia. */
+export interface BeneficioRevision {
+	_id: string;
+	estado: EstadoCaso;
+	causaId: string | null;
+	causaNumber: number | null;
+	causaYear: number | null;
+	fuero: string;
+	juzgado: number | null;
+	secretaria: number | null;
+	caratula: string | null;
+	tipoPrestacion: string | null;
+	clase: ClasePrestacion;
+	moratoria: boolean;
+	pension: boolean;
+	fadMes: string | null;
+	motivos: MotivoRevision[];
+	causas: string[];
+	revisionEstado: EstadoRevision | null;
+	faltan: string[];
+	dudosos: string[];
+	lectura: DiagnosticoLectura["resumen"];
+	movFecha: string | null;
+	movOrigen: string | null;
+	hojaIdx: number | null;
+	paginas: number[];
+	url: string | null;
+	docKey: string | null;
+	extraidoEn: string | null;
+	evaluadoEn: string | null;
+	canonica: boolean;
+	copias: number;
+	cargas: number;
+	cargaEstado: EstadoCarga | null;
+}
+
+export type OrdenBeneficios =
+	| "-expediente"
+	| "expediente"
+	| "pendientes"
+	| "-pendientes"
+	| "-fad"
+	| "fad"
+	| "-movFecha"
+	| "movFecha"
+	| "caratula";
+
+export interface BeneficiosRevisionParams {
+	alcance?: "beneficios" | "constancias";
+	motivo?: MotivoRevision | "ninguno";
+	clase?: ClasePrestacion;
+	anio?: string;
+	fadAnio?: string;
+	falta?: string;
+	dudoso?: string;
+	revision?: "sin_revisar" | "corregida";
+	carga?: "con";
+	q?: string;
+	orden?: OrdenBeneficios;
+	page?: number;
+	limit?: number;
+	refrescar?: "1";
+}
+
+export interface BeneficiosRevisionResponse {
+	docs: BeneficioRevision[];
+	total: number;
+	page: number;
+	limit: number;
+	pages: number;
+	alcance: "beneficios" | "constancias";
+	universo: { beneficios: number; constancias: number };
+	facetas: Record<"motivo" | "clase" | "anio" | "fadAnio" | "falta" | "dudoso" | "revision", Record<string, number>>;
+	etiquetas: { clases: Record<string, string>; campos: Record<string, string> };
+	indiceEn: string;
 }
 
 export interface Regla {
@@ -484,6 +686,15 @@ const HcRelevamientoService = {
 
 	async listCasos(params: CasosParams = {}): Promise<CasosResponse> {
 		const res = await workersAxios.get<{ success: boolean; data: CasosResponse }>(`${BASE}/casos`, { params });
+		return res.data.data;
+	},
+
+	/** Beneficios cuya constancia quedó en «insumo» (la lectura no alcanza para juzgarlos), con filtros y orden. */
+	async listBeneficiosRevision(params: BeneficiosRevisionParams = {}): Promise<BeneficiosRevisionResponse> {
+		const res = await workersAxios.get<{ success: boolean; data: BeneficiosRevisionResponse }>(`${BASE}/revision/beneficios`, {
+			params,
+			timeout: 60000,
+		});
 		return res.data.data;
 	},
 
