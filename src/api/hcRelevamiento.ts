@@ -676,6 +676,58 @@ export interface AnexoDetalle {
 	} | null;
 }
 
+// ── Listados de conceptos para evaluar (apartamientos de ANSES y diferencias sin explicar) ─────────────────────────
+export type GrupoLista = "apartamiento" | "sinExplicar" | "diferencia";
+export type ClaveConcepto = "complementoMinimo" | "descuentoMaximo" | "zonaAustral" | "haberAlMinimo";
+
+export interface ConceptoMedido {
+	impreso: number;
+	motor: number;
+	e: number | null;
+	estado: string;
+	mes: string | null;
+	origen: string | null;
+	/** el bruto impreso sale del total más la obra social, o de la obra social sola, y no de los renglones */
+	lectura?: "total" | "obraSocial";
+	renglones?: number;
+}
+
+export interface ListaConceptos {
+	id: string;
+	grupo: GrupoLista;
+	titulo: string;
+	descripcion: string;
+	n: number;
+}
+
+export interface ConceptoListItem {
+	_id: string;
+	estado: EstadoCaso;
+	fadMes: string | null;
+	moratoria?: boolean;
+	conceptos: Partial<Record<ClaveConcepto, ConceptoMedido>>;
+	causaNumber: number | null;
+	causaYear: number | null;
+	juzgado: number | string | null;
+	acuerdoMes: string | null;
+	altaMes: string | null;
+	tipoPrestacion: string | null;
+	anios: number | null;
+	totalMensual: number | null;
+	descuentoOS: number | null;
+}
+
+export interface ConceptosResponse {
+	listas: ListaConceptos[];
+	lista: string;
+	soloBase: boolean;
+	docs: ConceptoListItem[];
+	total: number;
+	page: number;
+	limit: number;
+	pages: number;
+}
+
 const BASE = "/api/hc-relevamiento";
 
 const HcRelevamientoService = {
@@ -731,6 +783,14 @@ const HcRelevamientoService = {
 
 	async getDesvios(): Promise<DesviosResponse> {
 		const res = await workersAxios.get<{ success: boolean; data: DesviosResponse }>(`${BASE}/desvios`);
+		return res.data.data;
+	},
+
+	async listConceptos(params: { lista?: string; soloBase?: boolean; page?: number; limit?: number } = {}): Promise<ConceptosResponse> {
+		const { soloBase, ...resto } = params;
+		const res = await workersAxios.get<{ success: boolean; data: ConceptosResponse }>(`${BASE}/conceptos`, {
+			params: { ...resto, ...(soloBase ? { soloBase: 1 } : {}) },
+		});
 		return res.data.data;
 	},
 
