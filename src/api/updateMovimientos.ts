@@ -17,6 +17,8 @@ export interface UpdateMovimientosWorkerConfig {
 	lockTimeoutMinutes: number;
 	/** Una causa se intenta a lo sumo una vez por esta ventana (h). 0 = sin límite. */
 	updateThresholdHours?: number;
+	/** true: el worker no baja update después de procesar; la causa queda en seguimiento hasta bajarla a mano. */
+	mantenerUpdate?: boolean;
 	errorCooldown: {
 		enabled: boolean;
 		maxConsecutiveErrors: number;

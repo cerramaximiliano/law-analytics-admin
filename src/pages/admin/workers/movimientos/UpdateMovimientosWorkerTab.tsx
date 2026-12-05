@@ -702,9 +702,9 @@ function ManagerSection({
 				</Typography>
 				<Box sx={{ px: 2, pb: 2 }}>
 					<Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-						Cada causa se intenta <b>a lo sumo una vez</b> por esta ventana, salga bien o mal — complementa al cooldown por
-						errores, que solo frena rachas. Con 24 h, una causa se actualiza una vez al día. <b>0</b> la deshabilita
-						(comportamiento previo: reintento en cuanto vence el cooldown).
+						Cada causa se intenta <b>a lo sumo una vez</b> por esta ventana, salga bien o mal — complementa al cooldown por errores, que
+						solo frena rachas. Con 24 h, una causa se actualiza una vez al día. <b>0</b> la deshabilita (comportamiento previo: reintento en
+						cuanto vence el cooldown).
 					</Typography>
 					<Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
 						<TextField
@@ -1042,7 +1042,8 @@ function WorkerCard({ fila, onSaved }: { fila: Resumen["porFuero"][number]; onSa
 				direction="row"
 				alignItems="center"
 				spacing={0.75}
-				{...clickableProps(() => setAjustesAbiertos((v) => !v))} aria-expanded={ajustesAbiertos}
+				{...clickableProps(() => setAjustesAbiertos((v) => !v))}
+				aria-expanded={ajustesAbiertos}
 				sx={{ px: 2, py: 1, cursor: "pointer", color: "text.secondary", "&:hover": { bgcolor: alpha(BRAND_BLUE, 0.04) } }}
 			>
 				{ajustesAbiertos ? <ArrowUp2 size={14} /> : <ArrowDown2 size={14} />}
@@ -1084,6 +1085,26 @@ function WorkerCard({ fila, onSaved }: { fila: Resumen["porFuero"][number]; onSa
 								size="small"
 								inputProps={{ min: 0, max: 168 }}
 							/>
+						</Grid>
+						<Grid item xs={12}>
+							<FormControlLabel
+								control={
+									<Switch
+										checked={merged.mantenerUpdate === true}
+										onChange={(e) => patch("mantenerUpdate", e.target.checked)}
+										size="small"
+									/>
+								}
+								label={
+									<Typography variant="body2">
+										Mantener las causas en seguimiento: el worker no baja <code>update</code> después de actualizarlas
+									</Typography>
+								}
+							/>
+							<Typography variant="caption" color="text.secondary" display="block" sx={{ ml: 5.5 }}>
+								Cada causa marcada se vuelve a actualizar una vez por la ventana del threshold (si está en 0, se usan 24 h) hasta que se la
+								baja en Causas elegibles para update.
+							</Typography>
 						</Grid>
 						<Grid item xs={12} sm={4}>
 							<TextField
