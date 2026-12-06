@@ -1237,6 +1237,14 @@ const admin: NavItemType = {
 					],
 				},
 				{
+					id: "previsional-criterios",
+					title: "Criterios previsionales",
+					type: "item",
+					icon: Calculator,
+					url: "/admin/previsional/criterios",
+					breadcrumbs: true,
+				},
+				{
 					id: "seclo",
 					title: "SECLO",
 					type: "item",

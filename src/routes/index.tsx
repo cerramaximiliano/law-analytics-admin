@@ -141,6 +141,7 @@ const OnboardingAnalytics = Loadable(lazyWithRetry(() => import("pages/admin/use
 const UserResources = Loadable(lazyWithRetry(() => import("pages/admin/users/resources")));
 const UsersDashboard = Loadable(lazyWithRetry(() => import("pages/admin/users/dashboard")));
 const FeatureGrants = Loadable(lazyWithRetry(() => import("pages/admin/users/FeatureGrants")));
+const PrevisionalCatalogoCriterios = Loadable(lazyWithRetry(() => import("pages/admin/previsional/CatalogoCriterios")));
 
 // Recursos pages
 const Jurisprudencia = Loadable(lazyWithRetry(() => import("pages/recursos/Jurisprudencia")));
@@ -422,6 +423,14 @@ export default function Routes() {
 							element: (
 								<AdminRoleGuard>
 									<InfolegWorkersPage />
+								</AdminRoleGuard>
+							),
+						},
+						{
+							path: "previsional/criterios",
+							element: (
+								<AdminRoleGuard>
+									<PrevisionalCatalogoCriterios />
 								</AdminRoleGuard>
 							),
 						},
