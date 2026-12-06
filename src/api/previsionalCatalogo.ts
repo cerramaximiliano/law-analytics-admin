@@ -16,6 +16,8 @@ export interface Segmento {
 	hasta?: string;
 	/** Tramo de acompañamiento: cede ante cualquier otro criterio. */
 	relleno?: boolean;
+	/** Porcentaje propio del tramo (p. ej. el aumento de marzo de 2018 que fija la sentencia). */
+	porcentaje?: number;
 }
 
 interface EntradaBase {
@@ -43,6 +45,10 @@ export interface Patron extends EntradaBase {
 	generador: string | null;
 	estricto: boolean;
 	noInferiorAlPercibido: boolean;
+	/** "bluecorp": fallo del catálogo de BlueCorp (haber reajustado); "asistente" o ausente: patrón del asistente. */
+	grupo?: "asistente" | "bluecorp";
+	tribunal?: string;
+	falloId?: string | null;
 }
 
 export interface IndiceMotor {

@@ -123,6 +123,10 @@ export default function CatalogoCriterios() {
 	const [erroresForm, setErroresForm] = useState<string[]>([]);
 	const [guardando, setGuardando] = useState(false);
 	const [aQuitar, setAQuitar] = useState<Entrada | null>(null);
+	// filtros de las tablas de criterios y patrones
+	const [origen, setOrigen] = useState<"todos" | "asistente" | "bluecorp">("todos");
+	const [estado, setEstado] = useState<"todos" | "habilitados" | "apagados">("todos");
+	const [busqueda, setBusqueda] = useState("");
 
 	const cargar = useCallback(async () => {
 		setCargando(true);
@@ -191,6 +195,30 @@ export default function CatalogoCriterios() {
 		}
 	};
 
+	const plegar = (t: string) =>
+		t
+			.normalize("NFD")
+			.replace(/[\u0300-\u036f]/g, "")
+			.toLowerCase();
+	const filtrar = (lista: Entrada[]) => {
+		const q = plegar(busqueda.trim());
+		return lista.filter((e) => {
+			const grupo = e.tipo === "patron" && e.grupo === "bluecorp" ? "bluecorp" : "asistente";
+			if (e.tipo === "patron" && origen !== "todos" && grupo !== origen) return false;
+			if (estado !== "todos" && e.habilitado !== (estado === "habilitados")) return false;
+			if (!q) return true;
+			const texto = [
+				e.label,
+				e.id,
+				e.nota,
+				e.tipo === "criterio" ? e.fallo : `${e.descripcion} ${e.tribunal || ""}`,
+				...(e.tipo === "criterio" ? e.segmentos : e.tramos).map((x) => nombreIndice.get(x.indice) || x.indice),
+			].join(" ");
+			return plegar(texto).includes(q);
+		});
+	};
+	const hayBluecorp = (catalogo?.patrones || []).some((p) => p.grupo === "bluecorp");
+
 	const filas = (lista: Entrada[]) =>
 		lista.map((e) => {
 			const clave = `${e.tipo}:${e.id}`;
@@ -222,7 +250,8 @@ export default function CatalogoCriterios() {
 					<TableCell>
 						{(e.tipo === "criterio" ? e.segmentos : e.tramos).map((s, i) => (
 							<Typography key={i} variant="caption" display="block">
-								{nombreIndice.get(s.indice) || s.indice} — {periodosDe(e)[i]}
+								{nombreIndice.get(s.indice) || s.indice}
+								{s.porcentaje !== undefined ? ` (${String(s.porcentaje).replace(".", ",")} %)` : ""} — {periodosDe(e)[i]}
 							</Typography>
 						))}
 						{e.tipo === "criterio" && e.requiere.length > 0 && (
@@ -238,6 +267,9 @@ export default function CatalogoCriterios() {
 							color={ORIGEN[e.origen]?.color || "default"}
 							variant="outlined"
 						/>
+						{e.tipo === "patron" && e.grupo === "bluecorp" && (
+							<Chip size="small" label="Catálogo de BlueCorp" variant="outlined" sx={{ mt: 0.5 }} />
+						)}
 					</TableCell>
 					<TableCell align="right" sx={{ width: 110, whiteSpace: "nowrap" }}>
 						<Tooltip title="Editar">
@@ -275,7 +307,21 @@ export default function CatalogoCriterios() {
 							<TableCell />
 						</TableRow>
 					</TableHead>
-					<TableBody>{cargando && !catalogo ? <TableSkeleton rows={6} columns={5} /> : filas(lista)}</TableBody>
+					<TableBody>
+						{cargando && !catalogo ? (
+							<TableSkeleton rows={6} columns={5} />
+						) : lista.length ? (
+							filas(lista)
+						) : (
+							<TableRow>
+								<TableCell colSpan={5} align="center">
+									<Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+										Ninguna entrada coincide con los filtros.
+									</Typography>
+								</TableCell>
+							</TableRow>
+						)}
+					</TableBody>
 				</Table>
 			</TableContainer>
 		</ScrollX>
@@ -304,7 +350,10 @@ export default function CatalogoCriterios() {
 							onClick={() => (
 								setErroresForm([]),
 								setBorrador(
-									borradorNuevo(tab === 0 ? "criterio" : "patron", siguienteOrden(tab === 0 ? catalogo.criterios : catalogo.patrones)),
+									borradorNuevo(
+										tab === 0 ? "criterio" : "patron",
+										siguienteOrden((tab === 0 ? catalogo.criterios : catalogo.patrones) as Entrada[]),
+									),
 								)
 							)}
 						>
@@ -325,8 +374,53 @@ export default function CatalogoCriterios() {
 				<Tab label={`Índices del motor (${catalogo?.indices.length ?? "…"})`} />
 			</Tabs>
 
-			{tab === 0 && tabla(catalogo?.criterios || [], "Índice y período")}
-			{tab === 1 && tabla(catalogo?.patrones || [], "Tramos")}
+			{tab < 2 && (
+				<Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }} sx={{ mb: 2 }}>
+					<TextField
+						size="small"
+						label="Buscar"
+						placeholder="Nombre, fallo, tribunal o índice"
+						value={busqueda}
+						onChange={(e) => setBusqueda(e.target.value)}
+						sx={{ minWidth: 280 }}
+					/>
+					<TextField
+						select
+						size="small"
+						label="En pantalla"
+						value={estado}
+						onChange={(e) => setEstado(e.target.value as typeof estado)}
+						sx={{ minWidth: 170 }}
+					>
+						<MenuItem value="todos">Todos</MenuItem>
+						<MenuItem value="habilitados">Habilitados</MenuItem>
+						<MenuItem value="apagados">Apagados</MenuItem>
+					</TextField>
+					{tab === 1 && hayBluecorp && (
+						<TextField
+							select
+							size="small"
+							label="Origen"
+							value={origen}
+							onChange={(e) => setOrigen(e.target.value as typeof origen)}
+							sx={{ minWidth: 220 }}
+						>
+							<MenuItem value="todos">Todos</MenuItem>
+							<MenuItem value="asistente">Patrones del asistente</MenuItem>
+							<MenuItem value="bluecorp">Catálogo de BlueCorp</MenuItem>
+						</TextField>
+					)}
+					{catalogo && (
+						<Typography variant="caption" color="text.secondary">
+							{filtrar((tab === 0 ? catalogo.criterios : catalogo.patrones) as Entrada[]).length} de{" "}
+							{((tab === 0 ? catalogo.criterios : catalogo.patrones) as Entrada[]).length} ·{" "}
+							{((tab === 0 ? catalogo.criterios : catalogo.patrones) as Entrada[]).filter((e) => e.habilitado).length} habilitados
+						</Typography>
+					)}
+				</Stack>
+			)}
+			{tab === 0 && tabla(filtrar(catalogo?.criterios || []), "Índice y período")}
+			{tab === 1 && tabla(filtrar(catalogo?.patrones || []), "Tramos")}
 			{tab === 2 && (
 				<ScrollX>
 					<TableContainer>
