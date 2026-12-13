@@ -5,6 +5,8 @@ export interface AnsesCredential {
 	userId: string;
 	userName: string;
 	userEmail: string;
+	folderId: string | null;
+	folderName: string | null;
 	etiqueta: string;
 	cuilMasked: string;
 	enabled: boolean;
@@ -32,8 +34,16 @@ export interface AnsesCredential {
 	createdAt: string;
 }
 
+export interface AnsesFolderOption {
+	_id: string;
+	folderName: string;
+	archived: boolean;
+	tieneCredencial: boolean;
+}
+
 export interface CreateAnsesCredentialPayload {
 	userEmail: string;
+	folderId: string;
 	cuil: string;
 	clave: string;
 	etiqueta?: string;
@@ -61,6 +71,13 @@ const ansesCredentialsService = {
 	},
 	async create(payload: CreateAnsesCredentialPayload): Promise<ItemResponse> {
 		return (await adminAxios.post(BASE, payload)).data;
+	},
+	// Carpetas de la cuenta, para elegir a cuál pertenece la credencial (una carpeta admite una sola).
+	async folders(userEmail: string, q?: string): Promise<{ success: boolean; data: AnsesFolderOption[] }> {
+		return (await adminAxios.get(`${BASE}/folders`, { params: { userEmail, q } })).data;
+	},
+	async updateCarpeta(id: string, folderId: string): Promise<ItemResponse> {
+		return (await adminAxios.put(`${BASE}/${id}/carpeta`, { folderId })).data;
 	},
 	async update(id: string, payload: { etiqueta?: string; frecuenciaDias?: 7 | 15; seguimientoAuto?: boolean }): Promise<ItemResponse> {
 		return (await adminAxios.patch(`${BASE}/${id}`, payload)).data;

@@ -26,12 +26,12 @@ import {
 	Tooltip,
 	Typography,
 } from "@mui/material";
-import { AddCircle, Key, Pause, Play, Refresh, Refresh2, Trash } from "iconsax-react";
+import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Trash } from "iconsax-react";
 import { enqueueSnackbar } from "notistack";
 import MainCard from "components/MainCard";
-import ansesCredentialsService, { AnsesCredential } from "api/ansesCredentials";
+import ansesCredentialsService, { AnsesCredential, AnsesFolderOption } from "api/ansesCredentials";
 
-const FORM_VACIO = { userEmail: "", cuil: "", clave: "", etiqueta: "", frecuenciaDias: 7 as 7 | 15, consentimiento: false };
+const FORM_VACIO = { userEmail: "", folderId: "", cuil: "", clave: "", etiqueta: "", frecuenciaDias: 7 as 7 | 15, consentimiento: false };
 
 const MOTIVOS: Record<string, string> = {
 	clave_rechazada: "ANSES rechazó la clave",
@@ -46,6 +46,37 @@ const MOTIVOS: Record<string, string> = {
 
 const fecha = (v?: string | null) => (v ? new Date(v).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const mensajeError = (e: any, porDefecto: string) => e?.response?.data?.message || porDefecto;
+
+// Selector de carpeta: lista las de la cuenta; las que ya tienen credencial no se pueden elegir.
+function SelectorCarpeta(props: {
+	carpetas: AnsesFolderOption[];
+	value: string;
+	onChange: (id: string) => void;
+	disabled?: boolean;
+	actual?: string | null;
+}) {
+	const { carpetas, value, onChange, disabled, actual } = props;
+	return (
+		<TextField
+			select
+			fullWidth
+			required
+			label="Carpeta"
+			value={value}
+			onChange={(e) => onChange(e.target.value)}
+			disabled={disabled || carpetas.length === 0}
+			helperText="Cada carpeta admite una sola credencial de Mi ANSES"
+		>
+			{carpetas.map((f) => (
+				<MenuItem key={f._id} value={f._id} disabled={f.tieneCredencial && f._id !== actual}>
+					{f.folderName}
+					{f.archived ? " (archivada)" : ""}
+					{f.tieneCredencial && f._id !== actual ? " — ya tiene credencial" : ""}
+				</MenuItem>
+			))}
+		</TextField>
+	);
+}
 
 function estadoChip(c: AnsesCredential) {
 	if (!c.enabled) return <Chip size="small" label="Pausada" />;
@@ -77,6 +108,25 @@ const CredencialesANSES = () => {
 	const [claveDialog, setClaveDialog] = useState<{ cred: AnsesCredential | null; clave: string }>({ cred: null, clave: "" });
 	const [deleteCred, setDeleteCred] = useState<AnsesCredential | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [carpetas, setCarpetas] = useState<AnsesFolderOption[]>([]);
+	const [buscandoCarpetas, setBuscandoCarpetas] = useState(false);
+	const [carpetaDialog, setCarpetaDialog] = useState<{ cred: AnsesCredential | null; folderId: string }>({ cred: null, folderId: "" });
+
+	// Trae las carpetas de una cuenta para el alta o para asignarle carpeta a una credencial.
+	const buscarCarpetas = async (userEmail: string) => {
+		if (!userEmail.trim()) return;
+		setBuscandoCarpetas(true);
+		try {
+			const r = await ansesCredentialsService.folders(userEmail.trim());
+			setCarpetas(r.data || []);
+			if (!r.data?.length) enqueueSnackbar("Esa cuenta no tiene carpetas", { variant: "warning" });
+		} catch (e) {
+			setCarpetas([]);
+			enqueueSnackbar(mensajeError(e, "No se pudieron cargar las carpetas"), { variant: "error" });
+		} finally {
+			setBuscandoCarpetas(false);
+		}
+	};
 
 	const cargar = useCallback(async () => {
 		setLoading(true);
@@ -117,6 +167,7 @@ const CredencialesANSES = () => {
 			enqueueSnackbar(r.message, { variant: "success" });
 			setCreateOpen(false);
 			setForm(FORM_VACIO);
+			setCarpetas([]);
 			cargar();
 		} catch (e) {
 			enqueueSnackbar(mensajeError(e, "No se pudo guardar la credencial"), { variant: "error" });
@@ -129,9 +180,11 @@ const CredencialesANSES = () => {
 		if (saving) return;
 		setCreateOpen(false);
 		setForm(FORM_VACIO);
+		setCarpetas([]);
 	};
 
-	const formIncompleto = !form.userEmail.trim() || form.cuil.replace(/\D/g, "").length !== 11 || !form.clave.trim() || !form.consentimiento;
+	const formIncompleto =
+		!form.userEmail.trim() || !form.folderId || form.cuil.replace(/\D/g, "").length !== 11 || !form.clave.trim() || !form.consentimiento;
 
 	return (
 		<MainCard
@@ -192,6 +245,9 @@ const CredencialesANSES = () => {
 											<Typography variant="subtitle2">{c.etiqueta || "Sin etiqueta"}</Typography>
 											<Typography variant="caption" color="text.secondary">
 												CUIL {c.cuilMasked}
+											</Typography>
+											<Typography variant="caption" component="div" color={c.folderId ? "text.secondary" : "warning.main"}>
+												{c.folderId ? `Carpeta: ${c.folderName || "sin nombre"}` : "Sin carpeta asignada"}
 											</Typography>
 										</TableCell>
 										<TableCell>
@@ -256,6 +312,21 @@ const CredencialesANSES = () => {
 													</IconButton>
 												</span>
 											</Tooltip>
+											<Tooltip title={c.folderId ? "Cambiar la carpeta" : "Asignar carpeta"}>
+												<IconButton
+													size="small"
+													color={c.folderId ? "default" : "warning"}
+													disabled={busy}
+													onClick={() => {
+														setCarpetas([]);
+														setCarpetaDialog({ cred: c, folderId: c.folderId || "" });
+														buscarCarpetas(c.userEmail);
+													}}
+													aria-label={c.folderId ? "Cambiar la carpeta" : "Asignar carpeta"}
+												>
+													<Folder2 size={18} />
+												</IconButton>
+											</Tooltip>
 											<Tooltip title="Actualizar la clave">
 												<IconButton
 													size="small"
@@ -299,10 +370,21 @@ const CredencialesANSES = () => {
 							fullWidth
 							label="Cuenta del estudio (email)"
 							value={form.userEmail}
-							onChange={(e) => setForm({ ...form, userEmail: e.target.value })}
+							onChange={(e) => {
+								setForm({ ...form, userEmail: e.target.value, folderId: "" });
+								setCarpetas([]);
+							}}
+							onBlur={() => buscarCarpetas(form.userEmail)}
 							disabled={saving}
 							required
 							autoComplete="off"
+							helperText={buscandoCarpetas ? "Buscando carpetas…" : "Al salir del campo se cargan las carpetas de la cuenta"}
+						/>
+						<SelectorCarpeta
+							carpetas={carpetas}
+							value={form.folderId}
+							onChange={(folderId) => setForm({ ...form, folderId })}
+							disabled={saving || buscandoCarpetas}
 						/>
 						<TextField
 							fullWidth
@@ -369,6 +451,47 @@ const CredencialesANSES = () => {
 						sx={{ textTransform: "none" }}
 					>
 						{saving ? "Guardando…" : "Guardar"}
+					</Button>
+				</DialogActions>
+			</Dialog>
+
+			{/* Carpeta */}
+			<Dialog open={!!carpetaDialog.cred} onClose={() => setCarpetaDialog({ cred: null, folderId: "" })} maxWidth="xs" fullWidth>
+				<DialogTitle>Carpeta de la credencial</DialogTitle>
+				<DialogContent>
+					<DialogContentText sx={{ mb: 2 }}>
+						{carpetaDialog.cred?.etiqueta || "Cliente"} · CUIL {carpetaDialog.cred?.cuilMasked}. Carpetas de {carpetaDialog.cred?.userEmail}
+						.
+					</DialogContentText>
+					{buscandoCarpetas ? (
+						<CircularProgress size={22} />
+					) : (
+						<SelectorCarpeta
+							carpetas={carpetas}
+							value={carpetas.some((f) => f._id === carpetaDialog.folderId) ? carpetaDialog.folderId : ""}
+							onChange={(folderId) => setCarpetaDialog({ ...carpetaDialog, folderId })}
+							actual={carpetaDialog.cred?.folderId}
+						/>
+					)}
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setCarpetaDialog({ cred: null, folderId: "" })} sx={{ textTransform: "none" }}>
+						Cancelar
+					</Button>
+					<Button
+						variant="contained"
+						disabled={
+							!carpetaDialog.folderId || carpetaDialog.folderId === carpetaDialog.cred?.folderId || busyId === carpetaDialog.cred?._id
+						}
+						sx={{ textTransform: "none" }}
+						onClick={async () => {
+							const { cred, folderId } = carpetaDialog;
+							if (!cred) return;
+							if (await accion(cred._id, () => ansesCredentialsService.updateCarpeta(cred._id, folderId)))
+								setCarpetaDialog({ cred: null, folderId: "" });
+						}}
+					>
+						Guardar
 					</Button>
 				</DialogActions>
 			</Dialog>
