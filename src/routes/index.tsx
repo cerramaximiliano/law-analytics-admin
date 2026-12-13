@@ -44,6 +44,7 @@ const CausasUpdateEligible = Loadable(lazyWithRetry(() => import("pages/admin/ca
 const CarpetasMEVVerificadas = Loadable(lazyWithRetry(() => import("pages/admin/mev/CarpetasMEVVerificadas")));
 const CarpetasMEVNoVerificadas = Loadable(lazyWithRetry(() => import("pages/admin/mev/CarpetasMEVNoVerificadas")));
 const CredencialesSCBA = Loadable(lazyWithRetry(() => import("pages/admin/mev/CredencialesSCBA")));
+const CredencialesANSES = Loadable(lazyWithRetry(() => import("pages/admin/anses/CredencialesANSES")));
 const CausasMEVByCredential = Loadable(lazyWithRetry(() => import("pages/admin/mev/CausasMEVByCredential")));
 
 // EJE pages
@@ -582,6 +583,14 @@ export default function Routes() {
 							element: (
 								<AdminRoleGuard>
 									<PlazosPage />
+								</AdminRoleGuard>
+							),
+						},
+						{
+							path: "anses/credentials",
+							element: (
+								<AdminRoleGuard>
+									<CredencialesANSES />
 								</AdminRoleGuard>
 							),
 						},

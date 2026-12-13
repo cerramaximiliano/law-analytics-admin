@@ -430,6 +430,13 @@ const admin: NavItemType = {
 					breadcrumbs: true,
 				},
 				{
+					id: "anses-credentials",
+					title: "Mi ANSES",
+					type: "item",
+					url: "/admin/anses/credentials",
+					breadcrumbs: true,
+				},
+				{
 					id: "workers-mev-login-failures",
 					title: "MEV",
 					type: "item",
