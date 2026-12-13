@@ -7,6 +7,7 @@ import {
 	Chip,
 	CircularProgress,
 	Dialog,
+	Divider,
 	DialogActions,
 	DialogContent,
 	DialogContentText,
@@ -106,10 +107,11 @@ const AVISOS_TIPOS: { campo: "novedades" | "primeraLectura" | "claveRechazada"; 
 	},
 ];
 
-// Configuración del worker: interruptores de los avisos por correo. Se guarda en la base y rige desde la lectura siguiente.
+// Configuración del worker: avisos por correo y exigencia del Pack Previsional. Se guarda en la base y rige desde la lectura siguiente.
 function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (c: AnsesWorkerConfig) => void }) {
 	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
 	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
+	const [exigirPack, setExigirPack] = useState(false);
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
@@ -121,6 +123,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 			.then((r) => {
 				setConfig(r.data);
 				setForm(r.data.avisos);
+				setExigirPack(r.data.pack.exigir);
 			})
 			.catch((e) => {
 				enqueueSnackbar(mensajeError(e, "No se pudo leer la configuración"), { variant: "error" });
@@ -129,13 +132,14 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	}, [open, onClose]);
 
 	const urlValida = !!form && /^https?:\/\/\S+$/.test(form.frontBaseUrl.trim());
-	const sinCambios = !!form && !!config && JSON.stringify(form) === JSON.stringify(config.avisos);
+	const sinCambios = !!form && !!config && JSON.stringify(form) === JSON.stringify(config.avisos) && exigirPack === config.pack.exigir;
+	const sinPack = config?.pack.sinPack;
 
 	const guardar = async () => {
 		if (!form) return;
 		setSaving(true);
 		try {
-			const r = await ansesCredentialsService.updateConfig(form);
+			const r = await ansesCredentialsService.updateConfig({ avisos: form, pack: { exigir: exigirPack } });
 			enqueueSnackbar(r.message || "Configuración guardada", { variant: "success" });
 			onSaved(r.data);
 			onClose();
@@ -148,7 +152,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 
 	return (
 		<Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
-			<DialogTitle>Avisos por correo de Mi ANSES</DialogTitle>
+			<DialogTitle>Configuración de Mi ANSES</DialogTitle>
 			<DialogContent>
 				{!form ? (
 					<Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
@@ -156,6 +160,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 					</Box>
 				) : (
 					<Stack spacing={2} sx={{ mt: 1 }}>
+						<Typography variant="subtitle2">Avisos por correo</Typography>
 						<Alert severity={form.enabled ? "success" : "warning"}>
 							<FormControlLabel
 								control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
@@ -191,8 +196,33 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 							fullWidth
 						/>
 						<Typography variant="caption" color="text.secondary">
-							Los cambios rigen desde la próxima lectura, sin reiniciar el worker. Solo reciben correo los usuarios activos con el correo
-							habilitado, y solo por credenciales con carpeta vinculada. El recibo nuevo de cada mes no se avisa.
+							Solo reciben correo los usuarios activos con el correo habilitado, y solo por credenciales con carpeta vinculada. El recibo
+							nuevo de cada mes no se avisa.
+						</Typography>
+						<Divider />
+						<Typography variant="subtitle2">Pack Previsional</Typography>
+						<Box>
+							<FormControlLabel
+								control={<Switch checked={exigirPack} onChange={(e) => setExigirPack(e.target.checked)} />}
+								label="Exigir el Pack Previsional para leer Mi ANSES"
+							/>
+							<Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
+								Encendido, el worker no ingresa a Mi ANSES con las claves de cuentas sin el pack (plan pago con el adicional, o habilitación
+								manual). Lo ya leído se conserva y la lectura se retoma sola cuando la cuenta tiene el pack.
+							</Typography>
+						</Box>
+						{sinPack && sinPack.credenciales > 0 && (
+							<Alert severity={exigirPack ? "error" : "info"}>
+								{sinPack.credenciales === 1 ? "1 credencial activa" : `${sinPack.credenciales} credenciales activas`} de{" "}
+								{sinPack.cuentas === 1 ? "1 cuenta" : `${sinPack.cuentas} cuentas`} sin pack (de {sinPack.total} en total)
+								{exigirPack ? ": dejan de leerse desde la próxima pasada." : " dejarían de leerse si se exige."}
+							</Alert>
+						)}
+						{sinPack && sinPack.credenciales === 0 && sinPack.total > 0 && (
+							<Alert severity="success">Todas las credenciales activas son de cuentas con pack.</Alert>
+						)}
+						<Typography variant="caption" color="text.secondary">
+							Los cambios rigen desde la próxima lectura, sin reiniciar el worker.
 							{config?.updatedAt ? ` Último cambio: ${fecha(config.updatedAt)}${config.updatedBy ? ` (${config.updatedBy})` : ""}.` : ""}
 						</Typography>
 					</Stack>
@@ -331,7 +361,7 @@ const CredencialesANSES = () => {
 						onClick={() => setConfigOpen(true)}
 						sx={{ textTransform: "none" }}
 					>
-						{avisosOn === null ? "Avisos" : avisosOn ? "Avisos: encendidos" : "Avisos: apagados"}
+						{avisosOn === null ? "Configuración" : avisosOn ? "Configuración · avisos encendidos" : "Configuración · avisos apagados"}
 					</Button>
 					<Button
 						variant="contained"

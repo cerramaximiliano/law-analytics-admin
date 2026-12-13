@@ -60,8 +60,16 @@ export interface AnsesAvisosConfig {
 	frontBaseUrl: string;
 }
 
+export interface AnsesPackConfig {
+	// El worker no ingresa a Mi ANSES con claves de cuentas sin el Pack Previsional.
+	exigir: boolean;
+	// Informativo: credenciales activas de cuentas sin pack (las que dejarían de leerse). null si no se pudo calcular.
+	sinPack?: { credenciales: number; cuentas: number; total: number } | null;
+}
+
 export interface AnsesWorkerConfig {
 	avisos: AnsesAvisosConfig;
+	pack: AnsesPackConfig;
 	updatedAt: string | null;
 	updatedBy: string | null;
 }
@@ -115,8 +123,8 @@ const ansesCredentialsService = {
 	async getConfig(): Promise<ConfigResponse> {
 		return (await adminAxios.get(`${BASE}/config`)).data;
 	},
-	async updateConfig(avisos: Partial<AnsesAvisosConfig>): Promise<ConfigResponse> {
-		return (await adminAxios.put(`${BASE}/config`, { avisos })).data;
+	async updateConfig(cambios: { avisos?: Partial<AnsesAvisosConfig>; pack?: { exigir: boolean } }): Promise<ConfigResponse> {
+		return (await adminAxios.put(`${BASE}/config`, cambios)).data;
 	},
 	async remove(id: string): Promise<ItemResponse> {
 		return (await adminAxios.delete(`${BASE}/${id}`)).data;
