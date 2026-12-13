@@ -51,6 +51,27 @@ export interface CreateAnsesCredentialPayload {
 	consentimiento: boolean;
 }
 
+// Configuración del worker (colección anses-workers-config). El worker la lee en cada lectura.
+export interface AnsesAvisosConfig {
+	enabled: boolean;
+	novedades: boolean;
+	primeraLectura: boolean;
+	claveRechazada: boolean;
+	frontBaseUrl: string;
+}
+
+export interface AnsesWorkerConfig {
+	avisos: AnsesAvisosConfig;
+	updatedAt: string | null;
+	updatedBy: string | null;
+}
+
+interface ConfigResponse {
+	success: boolean;
+	message?: string;
+	data: AnsesWorkerConfig;
+}
+
 interface ItemResponse {
 	success: boolean;
 	message: string;
@@ -90,6 +111,12 @@ const ansesCredentialsService = {
 	},
 	async updateClave(id: string, clave: string): Promise<ItemResponse> {
 		return (await adminAxios.put(`${BASE}/${id}/clave`, { clave })).data;
+	},
+	async getConfig(): Promise<ConfigResponse> {
+		return (await adminAxios.get(`${BASE}/config`)).data;
+	},
+	async updateConfig(avisos: Partial<AnsesAvisosConfig>): Promise<ConfigResponse> {
+		return (await adminAxios.put(`${BASE}/config`, { avisos })).data;
 	},
 	async remove(id: string): Promise<ItemResponse> {
 		return (await adminAxios.delete(`${BASE}/${id}`)).data;
