@@ -26,10 +26,10 @@ import {
 	Tooltip,
 	Typography,
 } from "@mui/material";
-import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Trash } from "iconsax-react";
+import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Setting2, Trash } from "iconsax-react";
 import { enqueueSnackbar } from "notistack";
 import MainCard from "components/MainCard";
-import ansesCredentialsService, { AnsesCredential, AnsesFolderOption } from "api/ansesCredentials";
+import ansesCredentialsService, { AnsesAvisosConfig, AnsesCredential, AnsesFolderOption, AnsesWorkerConfig } from "api/ansesCredentials";
 
 const FORM_VACIO = { userEmail: "", folderId: "", cuil: "", clave: "", etiqueta: "", frecuenciaDias: 7 as 7 | 15, consentimiento: false };
 
@@ -92,6 +92,124 @@ function estadoChip(c: AnsesCredential) {
 	return <Chip size="small" color="warning" label="Sin leer todavía" />;
 }
 
+const AVISOS_TIPOS: { campo: "novedades" | "primeraLectura" | "claveRechazada"; titulo: string; detalle: string }[] = [
+	{
+		campo: "novedades",
+		titulo: "Novedades de una lectura",
+		detalle: "Expediente nuevo, resuelto o con cambio de estado, y beneficio nuevo. Un correo por carpeta y por lectura.",
+	},
+	{ campo: "primeraLectura", titulo: "Primera lectura lista", detalle: "Una vez, cuando termina la primera lectura completa." },
+	{
+		campo: "claveRechazada",
+		titulo: "Clave rechazada o código adicional",
+		detalle: "Al titular de la carpeta, a los administradores del equipo y a quien vinculó la clave.",
+	},
+];
+
+// Configuración del worker: interruptores de los avisos por correo. Se guarda en la base y rige desde la lectura siguiente.
+function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (c: AnsesWorkerConfig) => void }) {
+	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
+	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
+	const [saving, setSaving] = useState(false);
+
+	useEffect(() => {
+		if (!open) return;
+		setConfig(null);
+		setForm(null);
+		ansesCredentialsService
+			.getConfig()
+			.then((r) => {
+				setConfig(r.data);
+				setForm(r.data.avisos);
+			})
+			.catch((e) => {
+				enqueueSnackbar(mensajeError(e, "No se pudo leer la configuración"), { variant: "error" });
+				onClose();
+			});
+	}, [open, onClose]);
+
+	const urlValida = !!form && /^https?:\/\/\S+$/.test(form.frontBaseUrl.trim());
+	const sinCambios = !!form && !!config && JSON.stringify(form) === JSON.stringify(config.avisos);
+
+	const guardar = async () => {
+		if (!form) return;
+		setSaving(true);
+		try {
+			const r = await ansesCredentialsService.updateConfig(form);
+			enqueueSnackbar(r.message || "Configuración guardada", { variant: "success" });
+			onSaved(r.data);
+			onClose();
+		} catch (e) {
+			enqueueSnackbar(mensajeError(e, "No se pudo guardar la configuración"), { variant: "error" });
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
+			<DialogTitle>Avisos por correo de Mi ANSES</DialogTitle>
+			<DialogContent>
+				{!form ? (
+					<Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+						<CircularProgress />
+					</Box>
+				) : (
+					<Stack spacing={2} sx={{ mt: 1 }}>
+						<Alert severity={form.enabled ? "success" : "warning"}>
+							<FormControlLabel
+								control={<Switch checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />}
+								label={form.enabled ? "Avisos encendidos" : "Avisos apagados: no sale ningún correo"}
+							/>
+						</Alert>
+						{AVISOS_TIPOS.map((t) => (
+							<Box key={t.campo}>
+								<FormControlLabel
+									control={
+										<Switch
+											checked={form[t.campo]}
+											disabled={!form.enabled}
+											onChange={(e) => setForm({ ...form, [t.campo]: e.target.checked })}
+										/>
+									}
+									label={t.titulo}
+								/>
+								<Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
+									{t.detalle}
+								</Typography>
+							</Box>
+						))}
+						<TextField
+							label="Dirección del sitio para los enlaces"
+							value={form.frontBaseUrl}
+							onChange={(e) => setForm({ ...form, frontBaseUrl: e.target.value })}
+							error={!urlValida}
+							helperText={
+								urlValida ? "El botón de cada correo lleva a la carpeta en este sitio." : "Tiene que empezar con http:// o https://"
+							}
+							size="small"
+							fullWidth
+						/>
+						<Typography variant="caption" color="text.secondary">
+							Los cambios rigen desde la próxima lectura, sin reiniciar el worker. Solo reciben correo los usuarios activos con el correo
+							habilitado, y solo por credenciales con carpeta vinculada. El recibo nuevo de cada mes no se avisa.
+							{config?.updatedAt ? ` Último cambio: ${fecha(config.updatedAt)}${config.updatedBy ? ` (${config.updatedBy})` : ""}.` : ""}
+						</Typography>
+					</Stack>
+				)}
+			</DialogContent>
+			<DialogActions>
+				<Button onClick={onClose} disabled={saving} sx={{ textTransform: "none" }}>
+					Cancelar
+				</Button>
+				<Button variant="contained" onClick={guardar} disabled={!form || saving || !urlValida || sinCambios} sx={{ textTransform: "none" }}>
+					{saving ? "Guardando…" : "Guardar"}
+				</Button>
+			</DialogActions>
+		</Dialog>
+	);
+}
+
 function proximaTexto(c: AnsesCredential) {
 	const p = c.proxima || {};
 	if (p.motivo) return MOTIVOS[p.motivo] || p.motivo;
@@ -108,6 +226,16 @@ const CredencialesANSES = () => {
 	const [claveDialog, setClaveDialog] = useState<{ cred: AnsesCredential | null; clave: string }>({ cred: null, clave: "" });
 	const [deleteCred, setDeleteCred] = useState<AnsesCredential | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
+	const [configOpen, setConfigOpen] = useState(false);
+	const [avisosOn, setAvisosOn] = useState<boolean | null>(null);
+	const cerrarConfig = useCallback(() => setConfigOpen(false), []);
+
+	useEffect(() => {
+		ansesCredentialsService
+			.getConfig()
+			.then((r) => setAvisosOn(r.data.avisos.enabled))
+			.catch(() => setAvisosOn(null));
+	}, []);
 	const [carpetas, setCarpetas] = useState<AnsesFolderOption[]>([]);
 	const [buscandoCarpetas, setBuscandoCarpetas] = useState(false);
 	const [carpetaDialog, setCarpetaDialog] = useState<{ cred: AnsesCredential | null; folderId: string }>({ cred: null, folderId: "" });
@@ -196,6 +324,15 @@ const CredencialesANSES = () => {
 							<Refresh size={18} />
 						</IconButton>
 					</Tooltip>
+					<Button
+						variant="outlined"
+						color={avisosOn ? "success" : "secondary"}
+						startIcon={<Setting2 size={18} />}
+						onClick={() => setConfigOpen(true)}
+						sx={{ textTransform: "none" }}
+					>
+						{avisosOn === null ? "Avisos" : avisosOn ? "Avisos: encendidos" : "Avisos: apagados"}
+					</Button>
 					<Button
 						variant="contained"
 						startIcon={<AddCircle size={18} />}
@@ -362,6 +499,8 @@ const CredencialesANSES = () => {
 			)}
 
 			{/* Alta */}
+			<ConfigAvisosDialog open={configOpen} onClose={cerrarConfig} onSaved={(c) => setAvisosOn(c.avisos.enabled)} />
+
 			<Dialog open={createOpen} onClose={cerrarCrear} maxWidth="sm" fullWidth>
 				<DialogTitle>Nueva credencial de Mi ANSES</DialogTitle>
 				<DialogContent>
