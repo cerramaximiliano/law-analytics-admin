@@ -41,6 +41,8 @@ import {
 	deleteUserGrant,
 	EXTRA_FOLDERS_BLOCK,
 	EXTRA_FOLDERS_FEATURE,
+	BLOCK_FEATURES,
+	PREVISIONAL_PACK_CLIENTES,
 	EXTRA_FOLDERS_MAX_BLOCKS,
 	getUserGrants,
 	isGrantActive,
@@ -168,7 +170,7 @@ const FeatureGrantsPage: React.FC = () => {
 
 	const handleSave = async () => {
 		if (!editing) return;
-		const withBlocks = editing.feature === EXTRA_FOLDERS_FEATURE && editing.granted;
+		const withBlocks = BLOCK_FEATURES.includes(editing.feature) && editing.granted;
 		if (withBlocks && blocksError(editing.blocks)) return;
 		setSubmitting(true);
 		try {
@@ -455,7 +457,7 @@ const FeatureGrantsPage: React.FC = () => {
 								}
 								label={editing.granted ? "Granteado (bypass de plan/addon activo)" : "Revocado"}
 							/>
-							{editing.feature === EXTRA_FOLDERS_FEATURE && editing.granted && (
+							{BLOCK_FEATURES.includes(editing.feature) && editing.granted && (
 								<Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
 									<TextField
 										label="Bloques"
@@ -467,9 +469,13 @@ const FeatureGrantsPage: React.FC = () => {
 										error={!!blocksError(editing.blocks)}
 										helperText={
 											blocksError(editing.blocks) ||
-											`+${(Number(editing.blocks) * EXTRA_FOLDERS_BLOCK.folders).toLocaleString("es-AR")} causas y +${
-												Number(editing.blocks) * EXTRA_FOLDERS_BLOCK.storage
-											} MB, sumados a lo comprado`
+											(editing.feature === EXTRA_FOLDERS_FEATURE
+												? `+${(Number(editing.blocks) * EXTRA_FOLDERS_BLOCK.folders).toLocaleString("es-AR")} causas y +${
+														Number(editing.blocks) * EXTRA_FOLDERS_BLOCK.storage
+												  } MB, sumados a lo comprado`
+												: `Cálculos de haber y ${
+														Number(editing.blocks) * PREVISIONAL_PACK_CLIENTES
+												  } clientes de Mi ANSES, sumados a lo comprado`)
 										}
 										sx={{ flex: 1 }}
 									/>
@@ -504,7 +510,9 @@ const FeatureGrantsPage: React.FC = () => {
 					<Button
 						variant="contained"
 						onClick={handleSave}
-						disabled={submitting || (editing?.feature === EXTRA_FOLDERS_FEATURE && editing.granted && !!blocksError(editing.blocks))}
+						disabled={
+							submitting || (!!editing && BLOCK_FEATURES.includes(editing.feature) && editing.granted && !!blocksError(editing.blocks))
+						}
 						startIcon={submitting && <CircularProgress size={16} />}
 					>
 						Guardar

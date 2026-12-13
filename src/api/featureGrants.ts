@@ -5,12 +5,19 @@ import adminAxios from "utils/adminAxios";
  * expediente_chat: chat con IA sobre el expediente mientras el servicio está en beta
  * extra_folders: bloques de «Causas adicionales» sin cargo (cada uno +250 causas / +100 MB),
  *   se suman a los comprados. Lleva `blocks` (1..20) y `expiresAt` opcional.
+ * previsional_pack: bloques del «Pack Previsional» sin cargo (cálculos de haber + Mi ANSES, 10 clientes
+ *   por bloque). Mismos campos que extra_folders.
  */
-export type KnownFeature = "mcp_access" | "whatsapp_channel" | "expediente_chat" | "extra_folders";
+export type KnownFeature = "mcp_access" | "whatsapp_channel" | "expediente_chat" | "extra_folders" | "previsional_pack";
 
 export const EXTRA_FOLDERS_FEATURE: KnownFeature = "extra_folders";
 export const EXTRA_FOLDERS_MAX_BLOCKS = 20;
 export const EXTRA_FOLDERS_BLOCK = { folders: 250, storage: 100 };
+export const PREVISIONAL_PACK_FEATURE: KnownFeature = "previsional_pack";
+/** Clientes de Mi ANSES por bloque (el hub lo define; acá es solo para el texto de ayuda). */
+export const PREVISIONAL_PACK_CLIENTES = 10;
+/** Features cuyo grant lleva bloques y vencimiento opcional. */
+export const BLOCK_FEATURES: KnownFeature[] = ["extra_folders", "previsional_pack"];
 
 export interface FeatureGrantMeta {
 	granted: boolean;
@@ -19,7 +26,7 @@ export interface FeatureGrantMeta {
 	revokedAt?: string;
 	revokedBy?: string;
 	reason?: string | null;
-	/** Solo extra_folders. */
+	/** Solo extra_folders y previsional_pack. */
 	blocks?: number;
 	expiresAt?: string | null;
 }
