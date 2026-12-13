@@ -1,0 +1,82 @@
+import adminAxios from "utils/adminAxios";
+
+export interface AnsesCredential {
+	_id: string;
+	userId: string;
+	userName: string;
+	userEmail: string;
+	etiqueta: string;
+	cuilMasked: string;
+	enabled: boolean;
+	seguimientoAuto: boolean;
+	frecuenciaDias: 7 | 15;
+	syncStatus: "idle" | "syncing" | "completed" | "error";
+	statusReason: "ok" | "clave_rechazada" | "segundo_factor" | "bloqueo_antibot" | "sin_sitekey" | "portal" | "desconocido" | null;
+	altaCompletaEl: string | null;
+	reconsultaPedidaEl: string | null;
+	lastSync: string | null;
+	lastSyncAttempt: string | null;
+	lastError: { message: string; code: string; timestamp: string } | null;
+	fallosSeguidos: number;
+	consentimientoEl: string | null;
+	proxima: { tipo?: "alta" | "reconsulta" | "seguimiento"; cuando?: string; motivo?: string };
+	resumen: {
+		leidoEl: string | null;
+		expedientesEnCurso: number;
+		expedientesCerrados: number;
+		archivos: number;
+		periodosHistoriaLaboral: number;
+		prestaciones: number;
+		novedadesSinAvisar: number;
+	} | null;
+	createdAt: string;
+}
+
+export interface CreateAnsesCredentialPayload {
+	userEmail: string;
+	cuil: string;
+	clave: string;
+	etiqueta?: string;
+	frecuenciaDias: 7 | 15;
+	consentimiento: boolean;
+}
+
+interface ItemResponse {
+	success: boolean;
+	message: string;
+	data?: AnsesCredential;
+}
+
+interface ListResponse {
+	success: boolean;
+	data: AnsesCredential[];
+	pagination: { page: number; limit: number; total: number; pages: number };
+}
+
+const BASE = "/api/anses-credentials";
+
+const ansesCredentialsService = {
+	async list(params: { page?: number; limit?: number; estado?: string } = {}): Promise<ListResponse> {
+		return (await adminAxios.get(BASE, { params })).data;
+	},
+	async create(payload: CreateAnsesCredentialPayload): Promise<ItemResponse> {
+		return (await adminAxios.post(BASE, payload)).data;
+	},
+	async update(id: string, payload: { etiqueta?: string; frecuenciaDias?: 7 | 15; seguimientoAuto?: boolean }): Promise<ItemResponse> {
+		return (await adminAxios.patch(`${BASE}/${id}`, payload)).data;
+	},
+	async toggle(id: string): Promise<ItemResponse> {
+		return (await adminAxios.patch(`${BASE}/${id}/toggle`)).data;
+	},
+	async reconsulta(id: string): Promise<ItemResponse> {
+		return (await adminAxios.post(`${BASE}/${id}/reconsulta`)).data;
+	},
+	async updateClave(id: string, clave: string): Promise<ItemResponse> {
+		return (await adminAxios.put(`${BASE}/${id}/clave`, { clave })).data;
+	},
+	async remove(id: string): Promise<ItemResponse> {
+		return (await adminAxios.delete(`${BASE}/${id}`)).data;
+	},
+};
+
+export default ansesCredentialsService;
