@@ -72,11 +72,44 @@ export interface AnsesLecturasConfig {
 	inmediatas: boolean;
 }
 
+/** Ritmo de ingresos a Mi ANSES: separación mínima y freno automático tras fallos seguidos. */
+export interface AnsesRitmoConfig {
+	separacionSeg: number;
+	frenoFallos: number;
+	frenoMinutos: number;
+}
+
+/** Salida por el proxy residencial (Bright Data). `disponible`: el hub ve las claves en su entorno (informativo). */
+export interface AnsesProxyConfig {
+	enabled: boolean;
+	volverADirecto: boolean;
+	disponible?: boolean;
+}
+
+export interface AnsesIngresosVia {
+	total: number;
+	ok: number;
+	fallidos: number;
+	ultimo: { cuando: string; resultado: string } | null;
+	freno: { fallos: number; hasta: string } | null;
+}
+
+/** Ingresos de las últimas 24 h, sin datos de la persona. */
+export interface AnsesIngresosResumen {
+	desde: string;
+	total: number;
+	porVia: Record<string, AnsesIngresosVia>;
+	ultimos: { cuando: string; resultado: string; via: string; tipo: string | null; duracionSeg: number | null }[];
+}
+
 export interface AnsesWorkerConfig {
 	avisos: AnsesAvisosConfig;
 	pack: AnsesPackConfig;
 	// Opcional: un hub anterior no lo informa.
 	lecturas?: AnsesLecturasConfig;
+	ritmo?: AnsesRitmoConfig;
+	proxy?: AnsesProxyConfig;
+	ingresos?: AnsesIngresosResumen | null;
 	updatedAt: string | null;
 	updatedBy: string | null;
 }
@@ -134,6 +167,8 @@ const ansesCredentialsService = {
 		avisos?: Partial<AnsesAvisosConfig>;
 		pack?: { exigir: boolean };
 		lecturas?: AnsesLecturasConfig;
+		ritmo?: AnsesRitmoConfig;
+		proxy?: { enabled: boolean; volverADirecto: boolean };
 	}): Promise<ConfigResponse> {
 		return (await adminAxios.put(`${BASE}/config`, cambios)).data;
 	},

@@ -170,11 +170,15 @@ const AVISOS_TIPOS: { campo: "novedades" | "primeraLectura" | "claveRechazada"; 
 ];
 
 // Configuración del worker: avisos por correo y exigencia del Pack Previsional. Se guarda en la base y rige desde la lectura siguiente.
+const RITMO_FABRICA = { separacionSeg: 60, frenoFallos: 2, frenoMinutos: 45 };
+
 function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (c: AnsesWorkerConfig) => void }) {
 	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
 	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
 	const [exigirPack, setExigirPack] = useState(false);
 	const [inmediatas, setInmediatas] = useState(true);
+	const [ritmo, setRitmo] = useState({ separacionSeg: "60", frenoFallos: "2", frenoMinutos: "45" });
+	const [proxy, setProxy] = useState({ enabled: false, volverADirecto: true });
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
@@ -188,6 +192,9 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				setForm(r.data.avisos);
 				setExigirPack(r.data.pack.exigir);
 				setInmediatas(r.data.lecturas?.inmediatas !== false);
+				const rt = r.data.ritmo || RITMO_FABRICA;
+				setRitmo({ separacionSeg: String(rt.separacionSeg), frenoFallos: String(rt.frenoFallos), frenoMinutos: String(rt.frenoMinutos) });
+				setProxy({ enabled: !!r.data.proxy?.enabled, volverADirecto: r.data.proxy?.volverADirecto !== false });
 			})
 			.catch((e) => {
 				enqueueSnackbar(mensajeError(e, "No se pudo leer la configuración"), { variant: "error" });
@@ -195,20 +202,37 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 			});
 	}, [open, onClose]);
 
+	const ritmoNum = {
+		separacionSeg: Number(ritmo.separacionSeg),
+		frenoFallos: Number(ritmo.frenoFallos),
+		frenoMinutos: Number(ritmo.frenoMinutos),
+	};
+	const entero = (v: string, min: number, max: number) => /^\d+$/.test(v.trim()) && Number(v) >= min && Number(v) <= max;
+	const ritmoValido = entero(ritmo.separacionSeg, 0, 3600) && entero(ritmo.frenoFallos, 0, 20) && entero(ritmo.frenoMinutos, 1, 1440);
+	const ingresos = config?.ingresos;
 	const urlValida = !!form && /^https?:\/\/\S+$/.test(form.frontBaseUrl.trim());
 	const sinCambios =
 		!!form &&
 		!!config &&
 		JSON.stringify(form) === JSON.stringify(config.avisos) &&
 		exigirPack === config.pack.exigir &&
-		inmediatas === (config.lecturas?.inmediatas !== false);
+		inmediatas === (config.lecturas?.inmediatas !== false) &&
+		JSON.stringify(ritmoNum) === JSON.stringify(config.ritmo || RITMO_FABRICA) &&
+		proxy.enabled === !!config.proxy?.enabled &&
+		proxy.volverADirecto === (config.proxy?.volverADirecto !== false);
 	const sinPack = config?.pack.sinPack;
 
 	const guardar = async () => {
 		if (!form) return;
 		setSaving(true);
 		try {
-			const r = await ansesCredentialsService.updateConfig({ avisos: form, pack: { exigir: exigirPack }, lecturas: { inmediatas } });
+			const r = await ansesCredentialsService.updateConfig({
+				avisos: form,
+				pack: { exigir: exigirPack },
+				lecturas: { inmediatas },
+				ritmo: ritmoNum,
+				proxy,
+			});
 			enqueueSnackbar(r.message || "Configuración guardada", { variant: "success" });
 			onSaved(r.data);
 			onClose();
@@ -281,6 +305,101 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 							</Typography>
 						</Box>
 						<Divider />
+						<Typography variant="subtitle2">Ritmo de ingresos a Mi ANSES</Typography>
+						<Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
+							<TextField
+								label="Separación entre ingresos (seg)"
+								size="small"
+								fullWidth
+								value={ritmo.separacionSeg}
+								onChange={(e) => setRitmo({ ...ritmo, separacionSeg: e.target.value })}
+								error={!entero(ritmo.separacionSeg, 0, 3600)}
+								helperText="0 a 3600"
+							/>
+							<TextField
+								label="Frenar tras fallos seguidos"
+								size="small"
+								fullWidth
+								value={ritmo.frenoFallos}
+								onChange={(e) => setRitmo({ ...ritmo, frenoFallos: e.target.value })}
+								error={!entero(ritmo.frenoFallos, 0, 20)}
+								helperText="0 = sin freno"
+							/>
+							<TextField
+								label="Duración del freno (min)"
+								size="small"
+								fullWidth
+								value={ritmo.frenoMinutos}
+								onChange={(e) => setRitmo({ ...ritmo, frenoMinutos: e.target.value })}
+								error={!entero(ritmo.frenoMinutos, 1, 1440)}
+								helperText="1 a 1440"
+							/>
+						</Stack>
+						<Typography variant="caption" color="text.secondary">
+							Entre dos ingresos por la misma salida pasa al menos la separación. Si fallan seguidos sin que ANSES rechace la clave (captcha
+							que no pasa, bloqueo), el worker deja de ingresar durante el freno. Cuentan por separado la IP del servidor y el proxy.
+						</Typography>
+						<Box>
+							<FormControlLabel
+								control={<Switch checked={proxy.enabled} onChange={(e) => setProxy({ ...proxy, enabled: e.target.checked })} />}
+								label="Salir por el proxy residencial argentino (Bright Data)"
+							/>
+							<Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
+								Encendido, cada lectura ingresa a Mi ANSES desde una IP residencial distinta en lugar de la IP del servidor. Se paga por
+								tráfico en la cuenta de Bright Data.
+							</Typography>
+							<FormControlLabel
+								sx={{ ml: 4 }}
+								disabled={!proxy.enabled}
+								control={
+									<Switch
+										size="small"
+										checked={proxy.volverADirecto}
+										onChange={(e) => setProxy({ ...proxy, volverADirecto: e.target.checked })}
+									/>
+								}
+								label="Si el proxy no responde, usar la IP del servidor"
+							/>
+						</Box>
+						{proxy.enabled && config?.proxy?.disponible === false && (
+							<Alert severity="warning">
+								El hub no ve las claves de Bright Data en su entorno. Si el worker tampoco las tiene, sale por la IP del servidor.
+							</Alert>
+						)}
+						{ingresos && (
+							<Box data-testid="anses-ingresos">
+								<Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 0.5 }}>
+									Ingresos de las últimas 24 horas: {ingresos.total}
+									{Object.entries(ingresos.porVia)
+										.map(([via, v]) => ` · ${via === "proxy" ? "proxy" : "IP del servidor"}: ${v.ok} bien, ${v.fallidos} con fallo`)
+										.join("")}
+								</Typography>
+								{Object.entries(ingresos.porVia)
+									.filter(([, v]) => v.freno)
+									.map(([via, v]) => (
+										<Alert key={via} severity="error" sx={{ mb: 0.5 }}>
+											Freno activo por {via === "proxy" ? "el proxy" : "la IP del servidor"}: {v.freno!.fallos} ingresos seguidos fallidos.
+											Se retoma el {new Date(v.freno!.hasta).toLocaleString("es-AR")}.
+										</Alert>
+									))}
+								{ingresos.ultimos.slice(0, 6).map((i, n) => (
+									<Typography
+										key={n}
+										variant="caption"
+										color="text.secondary"
+										sx={{ display: "block", fontVariantNumeric: "tabular-nums" }}
+									>
+										{new Date(i.cuando).toLocaleString("es-AR")} · {i.via === "proxy" ? "proxy" : "IP del servidor"} · {i.tipo || "lectura"}{" "}
+										·{" "}
+										<Box component="span" sx={{ color: i.resultado === "ok" ? "success.main" : "error.main", fontWeight: 600 }}>
+											{i.resultado === "ok" ? "bien" : i.resultado.replace(/_/g, " ")}
+										</Box>
+										{i.duracionSeg != null ? ` · ${i.duracionSeg} s` : ""}
+									</Typography>
+								))}
+							</Box>
+						)}
+						<Divider />
 						<Typography variant="subtitle2">Pack Previsional</Typography>
 						<Box>
 							<FormControlLabel
@@ -313,7 +432,12 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				<Button onClick={onClose} disabled={saving} sx={{ textTransform: "none" }}>
 					Cancelar
 				</Button>
-				<Button variant="contained" onClick={guardar} disabled={!form || saving || !urlValida || sinCambios} sx={{ textTransform: "none" }}>
+				<Button
+					variant="contained"
+					onClick={guardar}
+					disabled={!form || saving || !urlValida || !ritmoValido || sinCambios}
+					sx={{ textTransform: "none" }}
+				>
 					{saving ? "Guardando…" : "Guardar"}
 				</Button>
 			</DialogActions>
