@@ -112,6 +112,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
 	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
 	const [exigirPack, setExigirPack] = useState(false);
+	const [inmediatas, setInmediatas] = useState(true);
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
@@ -124,6 +125,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				setConfig(r.data);
 				setForm(r.data.avisos);
 				setExigirPack(r.data.pack.exigir);
+				setInmediatas(r.data.lecturas?.inmediatas !== false);
 			})
 			.catch((e) => {
 				enqueueSnackbar(mensajeError(e, "No se pudo leer la configuración"), { variant: "error" });
@@ -132,14 +134,19 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	}, [open, onClose]);
 
 	const urlValida = !!form && /^https?:\/\/\S+$/.test(form.frontBaseUrl.trim());
-	const sinCambios = !!form && !!config && JSON.stringify(form) === JSON.stringify(config.avisos) && exigirPack === config.pack.exigir;
+	const sinCambios =
+		!!form &&
+		!!config &&
+		JSON.stringify(form) === JSON.stringify(config.avisos) &&
+		exigirPack === config.pack.exigir &&
+		inmediatas === (config.lecturas?.inmediatas !== false);
 	const sinPack = config?.pack.sinPack;
 
 	const guardar = async () => {
 		if (!form) return;
 		setSaving(true);
 		try {
-			const r = await ansesCredentialsService.updateConfig({ avisos: form, pack: { exigir: exigirPack } });
+			const r = await ansesCredentialsService.updateConfig({ avisos: form, pack: { exigir: exigirPack }, lecturas: { inmediatas } });
 			enqueueSnackbar(r.message || "Configuración guardada", { variant: "success" });
 			onSaved(r.data);
 			onClose();
@@ -199,6 +206,18 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 							Solo reciben correo los usuarios activos con el correo habilitado, y solo por credenciales con carpeta vinculada. El recibo
 							nuevo de cada mes no se avisa.
 						</Typography>
+						<Divider />
+						<Typography variant="subtitle2">Lecturas</Typography>
+						<Box>
+							<FormControlLabel
+								control={<Switch checked={inmediatas} onChange={(e) => setInmediatas(e.target.checked)} />}
+								label="Primera lectura en el momento"
+							/>
+							<Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
+								Encendido, el worker lee a los pocos minutos una clave recién vinculada y cada lectura completa pedida. Apagado, esperan a
+								la pasada diaria. El seguimiento semanal o quincenal siempre sale en la pasada diaria.
+							</Typography>
+						</Box>
 						<Divider />
 						<Typography variant="subtitle2">Pack Previsional</Typography>
 						<Box>

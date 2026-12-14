@@ -67,9 +67,16 @@ export interface AnsesPackConfig {
 	sinPack?: { credenciales: number; cuentas: number; total: number } | null;
 }
 
+export interface AnsesLecturasConfig {
+	// El alta y la lectura completa pedida se leen a los pocos minutos; apagado, esperan a la pasada diaria.
+	inmediatas: boolean;
+}
+
 export interface AnsesWorkerConfig {
 	avisos: AnsesAvisosConfig;
 	pack: AnsesPackConfig;
+	// Opcional: un hub anterior no lo informa.
+	lecturas?: AnsesLecturasConfig;
 	updatedAt: string | null;
 	updatedBy: string | null;
 }
@@ -123,7 +130,11 @@ const ansesCredentialsService = {
 	async getConfig(): Promise<ConfigResponse> {
 		return (await adminAxios.get(`${BASE}/config`)).data;
 	},
-	async updateConfig(cambios: { avisos?: Partial<AnsesAvisosConfig>; pack?: { exigir: boolean } }): Promise<ConfigResponse> {
+	async updateConfig(cambios: {
+		avisos?: Partial<AnsesAvisosConfig>;
+		pack?: { exigir: boolean };
+		lecturas?: AnsesLecturasConfig;
+	}): Promise<ConfigResponse> {
 		return (await adminAxios.put(`${BASE}/config`, cambios)).data;
 	},
 	async remove(id: string): Promise<ItemResponse> {
