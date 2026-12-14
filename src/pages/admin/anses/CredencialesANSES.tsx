@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
 	Alert,
+	Autocomplete,
 	Box,
 	Button,
 	Checkbox,
@@ -48,34 +49,95 @@ const MOTIVOS: Record<string, string> = {
 const fecha = (v?: string | null) => (v ? new Date(v).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "—");
 const mensajeError = (e: any, porDefecto: string) => e?.response?.data?.message || porDefecto;
 
-// Selector de carpeta: lista las de la cuenta; las que ya tienen credencial no se pueden elegir.
+// Buscador de carpeta: busca por nombre entre las carpetas de la cuenta (el hub devuelve hasta 50 por búsqueda).
+// Las que ya tienen credencial no se pueden elegir.
 function SelectorCarpeta(props: {
-	carpetas: AnsesFolderOption[];
+	userEmail: string;
 	value: string;
 	onChange: (id: string) => void;
 	disabled?: boolean;
 	actual?: string | null;
 }) {
-	const { carpetas, value, onChange, disabled, actual } = props;
+	const { userEmail, value, onChange, disabled, actual } = props;
+	const [opciones, setOpciones] = useState<AnsesFolderOption[]>([]);
+	const [texto, setTexto] = useState("");
+	const [elegida, setElegida] = useState<AnsesFolderOption | null>(null);
+	const [cargando, setCargando] = useState(false);
+	const [error, setError] = useState("");
+	const email = userEmail.trim();
+	const emailValido = /.+@.+\..+/.test(email);
+
+	useEffect(() => {
+		if (!value) setElegida(null);
+	}, [value]);
+
+	useEffect(() => {
+		setError("");
+		if (!emailValido) {
+			setOpciones([]);
+			return;
+		}
+		let vigente = true;
+		const t = setTimeout(async () => {
+			setCargando(true);
+			try {
+				const r = await ansesCredentialsService.folders(email, texto.trim() || undefined);
+				if (vigente) setOpciones(r.data || []);
+			} catch (e) {
+				if (!vigente) return;
+				setOpciones([]);
+				setError(mensajeError(e, "No se pudieron buscar las carpetas"));
+			} finally {
+				if (vigente) setCargando(false);
+			}
+		}, 300);
+		return () => {
+			vigente = false;
+			clearTimeout(t);
+		};
+	}, [email, emailValido, texto]);
+
 	return (
-		<TextField
-			select
+		<Autocomplete
 			fullWidth
-			required
-			label="Carpeta"
-			value={value}
-			onChange={(e) => onChange(e.target.value)}
-			disabled={disabled || carpetas.length === 0}
-			helperText="Cada carpeta admite una sola credencial de Mi ANSES"
-		>
-			{carpetas.map((f) => (
-				<MenuItem key={f._id} value={f._id} disabled={f.tieneCredencial && f._id !== actual}>
+			options={opciones}
+			value={elegida}
+			loading={cargando}
+			disabled={disabled || !emailValido}
+			filterOptions={(x) => x}
+			getOptionLabel={(f) => f.folderName}
+			isOptionEqualToValue={(a, b) => a._id === b._id}
+			getOptionDisabled={(f) => f.tieneCredencial && f._id !== actual}
+			noOptionsText={texto.trim() ? "Ninguna carpeta con ese nombre" : "Esa cuenta no tiene carpetas"}
+			loadingText="Buscando carpetas…"
+			onInputChange={(_, v, motivo) => motivo === "input" && setTexto(v)}
+			onChange={(_, f) => {
+				setElegida(f);
+				onChange(f ? f._id : "");
+			}}
+			renderOption={(p, f) => (
+				<li {...p} key={f._id}>
 					{f.folderName}
 					{f.archived ? " (archivada)" : ""}
 					{f.tieneCredencial && f._id !== actual ? " — ya tiene credencial" : ""}
-				</MenuItem>
-			))}
-		</TextField>
+				</li>
+			)}
+			renderInput={(params) => (
+				<TextField
+					{...params}
+					required
+					label="Carpeta"
+					placeholder="Escribí parte del nombre de la carpeta"
+					error={!!error}
+					helperText={
+						error ||
+						(emailValido
+							? "Buscá por nombre. Cada carpeta admite una sola credencial de Mi ANSES"
+							: "Primero indicá el correo de la cuenta del estudio")
+					}
+				/>
+			)}
+		/>
 	);
 }
 
@@ -285,25 +347,7 @@ const CredencialesANSES = () => {
 			.then((r) => setAvisosOn(r.data.avisos.enabled))
 			.catch(() => setAvisosOn(null));
 	}, []);
-	const [carpetas, setCarpetas] = useState<AnsesFolderOption[]>([]);
-	const [buscandoCarpetas, setBuscandoCarpetas] = useState(false);
 	const [carpetaDialog, setCarpetaDialog] = useState<{ cred: AnsesCredential | null; folderId: string }>({ cred: null, folderId: "" });
-
-	// Trae las carpetas de una cuenta para el alta o para asignarle carpeta a una credencial.
-	const buscarCarpetas = async (userEmail: string) => {
-		if (!userEmail.trim()) return;
-		setBuscandoCarpetas(true);
-		try {
-			const r = await ansesCredentialsService.folders(userEmail.trim());
-			setCarpetas(r.data || []);
-			if (!r.data?.length) enqueueSnackbar("Esa cuenta no tiene carpetas", { variant: "warning" });
-		} catch (e) {
-			setCarpetas([]);
-			enqueueSnackbar(mensajeError(e, "No se pudieron cargar las carpetas"), { variant: "error" });
-		} finally {
-			setBuscandoCarpetas(false);
-		}
-	};
 
 	const cargar = useCallback(async () => {
 		setLoading(true);
@@ -344,7 +388,6 @@ const CredencialesANSES = () => {
 			enqueueSnackbar(r.message, { variant: "success" });
 			setCreateOpen(false);
 			setForm(FORM_VACIO);
-			setCarpetas([]);
 			cargar();
 		} catch (e) {
 			enqueueSnackbar(mensajeError(e, "No se pudo guardar la credencial"), { variant: "error" });
@@ -357,7 +400,6 @@ const CredencialesANSES = () => {
 		if (saving) return;
 		setCreateOpen(false);
 		setForm(FORM_VACIO);
-		setCarpetas([]);
 	};
 
 	const formIncompleto =
@@ -504,9 +546,7 @@ const CredencialesANSES = () => {
 													color={c.folderId ? "default" : "warning"}
 													disabled={busy}
 													onClick={() => {
-														setCarpetas([]);
-														setCarpetaDialog({ cred: c, folderId: c.folderId || "" });
-														buscarCarpetas(c.userEmail);
+														setCarpetaDialog({ cred: c, folderId: "" });
 													}}
 													aria-label={c.folderId ? "Cambiar la carpeta" : "Asignar carpeta"}
 												>
@@ -560,19 +600,17 @@ const CredencialesANSES = () => {
 							value={form.userEmail}
 							onChange={(e) => {
 								setForm({ ...form, userEmail: e.target.value, folderId: "" });
-								setCarpetas([]);
 							}}
-							onBlur={() => buscarCarpetas(form.userEmail)}
 							disabled={saving}
 							required
 							autoComplete="off"
-							helperText={buscandoCarpetas ? "Buscando carpetas…" : "Al salir del campo se cargan las carpetas de la cuenta"}
+							helperText="Correo de la cuenta dueña de la carpeta"
 						/>
 						<SelectorCarpeta
-							carpetas={carpetas}
+							userEmail={form.userEmail}
 							value={form.folderId}
 							onChange={(folderId) => setForm({ ...form, folderId })}
-							disabled={saving || buscandoCarpetas}
+							disabled={saving}
 						/>
 						<TextField
 							fullWidth
@@ -651,14 +689,12 @@ const CredencialesANSES = () => {
 						{carpetaDialog.cred?.etiqueta || "Cliente"} · CUIL {carpetaDialog.cred?.cuilMasked}. Carpetas de {carpetaDialog.cred?.userEmail}
 						.
 					</DialogContentText>
-					{buscandoCarpetas ? (
-						<CircularProgress size={22} />
-					) : (
+					{carpetaDialog.cred && (
 						<SelectorCarpeta
-							carpetas={carpetas}
-							value={carpetas.some((f) => f._id === carpetaDialog.folderId) ? carpetaDialog.folderId : ""}
+							userEmail={carpetaDialog.cred.userEmail || ""}
+							value={carpetaDialog.folderId}
 							onChange={(folderId) => setCarpetaDialog({ ...carpetaDialog, folderId })}
-							actual={carpetaDialog.cred?.folderId}
+							actual={carpetaDialog.cred.folderId}
 						/>
 					)}
 				</DialogContent>
