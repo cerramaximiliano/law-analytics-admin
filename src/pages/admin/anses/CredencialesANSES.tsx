@@ -184,6 +184,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
 	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
 	const [exigirPack, setExigirPack] = useState(false);
+	const [venta, setVenta] = useState(false);
 	const [inmediatas, setInmediatas] = useState(true);
 	const [ritmo, setRitmo] = useState({ separacionSeg: "60", frenoFallos: "2", frenoMinutos: "45" });
 	const [proxy, setProxy] = useState({ enabled: false, volverADirecto: true });
@@ -199,6 +200,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				setConfig(r.data);
 				setForm(r.data.avisos);
 				setExigirPack(r.data.pack.exigir);
+				setVenta(r.data.pack.venta === true);
 				setInmediatas(r.data.lecturas?.inmediatas !== false);
 				const rt = r.data.ritmo || RITMO_FABRICA;
 				setRitmo({ separacionSeg: String(rt.separacionSeg), frenoFallos: String(rt.frenoFallos), frenoMinutos: String(rt.frenoMinutos) });
@@ -224,6 +226,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 		!!config &&
 		JSON.stringify(form) === JSON.stringify(config.avisos) &&
 		exigirPack === config.pack.exigir &&
+		venta === (config.pack.venta === true) &&
 		inmediatas === (config.lecturas?.inmediatas !== false) &&
 		JSON.stringify(ritmoNum) === JSON.stringify(config.ritmo || RITMO_FABRICA) &&
 		proxy.enabled === !!config.proxy?.enabled &&
@@ -236,7 +239,8 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 		try {
 			const r = await ansesCredentialsService.updateConfig({
 				avisos: form,
-				pack: { exigir: exigirPack },
+				// La venta se envía solo si cambió: es un interruptor de otra colección del hub.
+				pack: venta === (config?.pack.venta === true) ? { exigir: exigirPack } : { exigir: exigirPack, venta },
 				lecturas: { inmediatas },
 				ritmo: ritmoNum,
 				proxy,
@@ -409,6 +413,16 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 						)}
 						<Divider />
 						<Typography variant="subtitle2">Pack Previsional</Typography>
+						<Box>
+							<FormControlLabel
+								control={<Switch checked={venta} disabled={config?.pack.venta == null} onChange={(e) => setVenta(e.target.checked)} />}
+								label="Mostrar y vender el Pack Previsional en la app"
+							/>
+							<Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 6 }}>
+								Apagado, el pack no aparece en Suscripción, en la página de planes ni en las carpetas, y no se puede contratar. Lo siguen
+								viendo las cuentas que ya lo tienen; administradores y cuentas de prueba pueden contratarlo para probar. Rige al instante.
+							</Typography>
+						</Box>
 						<Box>
 							<FormControlLabel
 								control={<Switch checked={exigirPack} onChange={(e) => setExigirPack(e.target.checked)} />}

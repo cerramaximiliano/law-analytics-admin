@@ -63,6 +63,8 @@ export interface AnsesAvisosConfig {
 export interface AnsesPackConfig {
 	// El worker no ingresa a Mi ANSES con claves de cuentas sin el Pack Previsional.
 	exigir: boolean;
+	// El pack se muestra y se vende en la app y en la página de planes (interruptor de integraciones del hub). null si no se pudo leer.
+	venta?: boolean | null;
 	// Informativo: credenciales activas de cuentas sin pack (las que dejarían de leerse). null si no se pudo calcular.
 	sinPack?: { credenciales: number; cuentas: number; total: number } | null;
 }
@@ -165,7 +167,7 @@ const ansesCredentialsService = {
 	},
 	async updateConfig(cambios: {
 		avisos?: Partial<AnsesAvisosConfig>;
-		pack?: { exigir: boolean };
+		pack?: { exigir: boolean; venta?: boolean };
 		lecturas?: AnsesLecturasConfig;
 		ritmo?: AnsesRitmoConfig;
 		proxy?: { enabled: boolean; volverADirecto: boolean };
