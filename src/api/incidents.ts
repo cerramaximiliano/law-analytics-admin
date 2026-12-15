@@ -2,7 +2,7 @@ import adminAxios from "utils/adminAxios";
 
 export type IncidentSeverity = "critical" | "high" | "medium" | "low";
 export type IncidentStatus = "open" | "acked" | "resolved";
-export type IncidentSource = "log-coverage" | "health-report" | "worker-contract" | "manual";
+export type IncidentSource = "log-coverage" | "health-report" | "worker-contract" | "client-error" | "manual";
 
 export interface IncidentSummaryRow {
 	_id: string;

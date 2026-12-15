@@ -51,6 +51,7 @@ const SOURCE_LABEL: Record<IncidentSource, string> = {
 	"log-coverage": "Cobertura de logs",
 	"health-report": "Salud del servicio",
 	"worker-contract": "Contrato de worker",
+	"client-error": "Error de pantalla",
 	manual: "Manual",
 };
 
@@ -266,6 +267,7 @@ const IncidentsPage = () => {
 									<MenuItem value="worker-contract">Contrato de worker</MenuItem>
 									<MenuItem value="log-coverage">Cobertura de logs</MenuItem>
 									<MenuItem value="health-report">Salud del servicio</MenuItem>
+									<MenuItem value="client-error">Error de pantalla</MenuItem>
 								</Select>
 							</FormControl>
 							<Button size="small" variant={incluirResueltos ? "contained" : "outlined"} onClick={() => setIncluirResueltos((v) => !v)}>

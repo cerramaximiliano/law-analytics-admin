@@ -39,6 +39,7 @@ const SOURCE_LABEL: Record<string, string> = {
 	"log-coverage": "cobertura",
 	"health-report": "salud",
 	"worker-contract": "contrato",
+	"client-error": "pantalla",
 	manual: "manual",
 };
 
@@ -48,6 +49,7 @@ const SOURCE_GROUP_LABEL: Record<string, string> = {
 	"log-coverage": "Cobertura de logs",
 	"health-report": "Reportes de salud",
 	"worker-contract": "Contrato de workers",
+	"client-error": "Errores de pantalla",
 	manual: "Cargados a mano",
 };
 
