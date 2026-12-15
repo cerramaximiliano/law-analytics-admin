@@ -33,6 +33,14 @@ import { enqueueSnackbar } from "notistack";
 import MainCard from "components/MainCard";
 import ansesCredentialsService, { AnsesAvisosConfig, AnsesCredential, AnsesFolderOption, AnsesWorkerConfig } from "api/ansesCredentials";
 
+/** Deja solo números (hasta 11) y los muestra como XX-XXXXXXXX-X mientras se escribe. */
+const formatearCuil = (v: string) => {
+	const d = v.replace(/\D/g, "").slice(0, 11);
+	if (d.length <= 2) return d;
+	if (d.length <= 10) return `${d.slice(0, 2)}-${d.slice(2)}`;
+	return `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`;
+};
+
 const FORM_VACIO = { userEmail: "", folderId: "", cuil: "", clave: "", etiqueta: "", frecuenciaDias: 7 as 7 | 15, consentimiento: false };
 
 const MOTIVOS: Record<string, string> = {
@@ -748,9 +756,10 @@ const CredencialesANSES = () => {
 						<TextField
 							fullWidth
 							label="CUIL del cliente"
-							placeholder="11 dígitos"
+							placeholder="XX-XXXXXXXX-X"
+							helperText="Solo números: los guiones se ponen solos"
 							value={form.cuil}
-							onChange={(e) => setForm({ ...form, cuil: e.target.value.replace(/[^\d-]/g, "").slice(0, 13) })}
+							onChange={(e) => setForm({ ...form, cuil: formatearCuil(e.target.value) })}
 							disabled={saving}
 							required
 							inputProps={{ inputMode: "numeric" }}
