@@ -60,6 +60,24 @@ export interface AnsesAvisosConfig {
 	frontBaseUrl: string;
 }
 
+/** Texto de la oferta del Pack Previsional (tarjetas de /plans y de la suscripción). Colección `addoncontenidos` del hub. */
+export interface PackContenido {
+	subtitulo: string;
+	descripcion: string;
+	incluye: string[];
+	editado: boolean;
+	updatedAt: string | null;
+	updatedBy: string | null;
+	porDefecto: { subtitulo: string; descripcion: string; incluye: string[] } | null;
+	limites: { subtitulo: number; descripcion: number; renglon: number; renglones: number };
+}
+
+export interface PackContenidoResponse {
+	success: boolean;
+	message?: string;
+	data: PackContenido;
+}
+
 export interface AnsesPackConfig {
 	// El worker no ingresa a Mi ANSES con claves de cuentas sin el Pack Previsional.
 	exigir: boolean;
@@ -173,6 +191,14 @@ const ansesCredentialsService = {
 		proxy?: { enabled: boolean; volverADirecto: boolean };
 	}): Promise<ConfigResponse> {
 		return (await adminAxios.put(`${BASE}/config`, cambios)).data;
+	},
+	async getPackContenido(): Promise<PackContenidoResponse> {
+		return (await adminAxios.get(`${BASE}/pack-contenido`)).data;
+	},
+	async updatePackContenido(
+		cambios: Partial<Pick<PackContenido, "subtitulo" | "descripcion" | "incluye">>,
+	): Promise<PackContenidoResponse> {
+		return (await adminAxios.put(`${BASE}/pack-contenido`, cambios)).data;
 	},
 	async remove(id: string): Promise<ItemResponse> {
 		return (await adminAxios.delete(`${BASE}/${id}`)).data;
