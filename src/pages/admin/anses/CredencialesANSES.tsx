@@ -28,10 +28,16 @@ import {
 	Tooltip,
 	Typography,
 } from "@mui/material";
-import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Setting2, Trash } from "iconsax-react";
+import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Setting2, ShoppingCart, Trash } from "iconsax-react";
 import { enqueueSnackbar } from "notistack";
 import MainCard from "components/MainCard";
-import ansesCredentialsService, { AnsesAvisosConfig, AnsesCredential, AnsesFolderOption, AnsesWorkerConfig } from "api/ansesCredentials";
+import ansesCredentialsService, {
+	AnsesAvisosConfig,
+	AnsesCredential,
+	AnsesFolderOption,
+	AnsesWorkerConfig,
+	PackContenido,
+} from "api/ansesCredentials";
 
 /** Deja solo números (hasta 11) y los muestra como XX-XXXXXXXX-X mientras se escribe. */
 const formatearCuil = (v: string) => {
@@ -176,6 +182,165 @@ const AVISOS_TIPOS: { campo: "novedades" | "primeraLectura" | "claveRechazada"; 
 		detalle: "Al titular de la carpeta, a los administradores del equipo y a quien vinculó la clave.",
 	},
 ];
+
+// Texto de la oferta del Pack Previsional: lo que muestran las tarjetas del pack en /plans y en la suscripción.
+// Solo es texto: qué habilita el pack lo decide el hub (previsionalPackService). Rige al instante.
+function PackContenidoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const [actual, setActual] = useState<PackContenido | null>(null);
+	const [subtitulo, setSubtitulo] = useState("");
+	const [descripcion, setDescripcion] = useState("");
+	const [incluye, setIncluye] = useState("");
+	const [saving, setSaving] = useState(false);
+
+	const cargarEn = (c: PackContenido) => {
+		setActual(c);
+		setSubtitulo(c.subtitulo || "");
+		setDescripcion(c.descripcion || "");
+		setIncluye((c.incluye || []).join("\n"));
+	};
+
+	useEffect(() => {
+		if (!open) return;
+		setActual(null);
+		ansesCredentialsService
+			.getPackContenido()
+			.then((r) => cargarEn(r.data))
+			.catch((e) => {
+				enqueueSnackbar(mensajeError(e, "No se pudo leer el contenido del pack"), { variant: "error" });
+				onClose();
+			});
+	}, [open, onClose]);
+
+	const lim = actual?.limites;
+	const renglones = incluye
+		.split("\n")
+		.map((r) => r.trim())
+		.filter(Boolean);
+	const errores = {
+		subtitulo: !subtitulo.trim()
+			? "No puede quedar vacío"
+			: lim && subtitulo.trim().length > lim.subtitulo
+			? `Hasta ${lim.subtitulo} caracteres`
+			: "",
+		descripcion: !descripcion.trim()
+			? "No puede quedar vacía"
+			: lim && descripcion.trim().length > lim.descripcion
+			? `Hasta ${lim.descripcion} caracteres`
+			: "",
+		incluye:
+			renglones.length === 0
+				? "Al menos un renglón"
+				: lim && renglones.length > lim.renglones
+				? `Hasta ${lim.renglones} renglones`
+				: lim && renglones.some((r) => r.length > lim.renglon)
+				? `Cada renglón hasta ${lim.renglon} caracteres`
+				: "",
+	};
+	const valido = !errores.subtitulo && !errores.descripcion && !errores.incluye;
+	const sinCambios =
+		!!actual &&
+		subtitulo.trim() === actual.subtitulo &&
+		descripcion.trim() === actual.descripcion &&
+		JSON.stringify(renglones) === JSON.stringify(actual.incluye);
+
+	const guardar = async () => {
+		setSaving(true);
+		try {
+			const r = await ansesCredentialsService.updatePackContenido({
+				subtitulo: subtitulo.trim(),
+				descripcion: descripcion.trim(),
+				incluye: renglones,
+			});
+			enqueueSnackbar(r.message || "Contenido del pack guardado", { variant: "success" });
+			cargarEn(r.data);
+			onClose();
+		} catch (e) {
+			enqueueSnackbar(mensajeError(e, "No se pudo guardar el contenido del pack"), { variant: "error" });
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
+			<DialogTitle>Oferta del Pack Previsional</DialogTitle>
+			<DialogContent>
+				{!actual ? (
+					<Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+						<CircularProgress />
+					</Box>
+				) : (
+					<Stack spacing={2} sx={{ mt: 1 }} data-testid="pack-contenido">
+						<Typography variant="caption" color="text.secondary">
+							Es el texto de la tarjeta del pack en la página de planes y en Suscripción. Qué habilita el pack no cambia desde acá. Rige al
+							instante.
+						</Typography>
+						<TextField
+							label="Subtítulo"
+							size="small"
+							fullWidth
+							value={subtitulo}
+							onChange={(e) => setSubtitulo(e.target.value)}
+							error={!!errores.subtitulo}
+							helperText={errores.subtitulo || " "}
+						/>
+						<TextField
+							label="Descripción"
+							size="small"
+							fullWidth
+							multiline
+							minRows={2}
+							value={descripcion}
+							onChange={(e) => setDescripcion(e.target.value)}
+							error={!!errores.descripcion}
+							helperText={errores.descripcion || "Resumen del pack (se usa donde no entra la lista)."}
+						/>
+						<TextField
+							label="Qué incluye (un renglón por línea)"
+							size="small"
+							fullWidth
+							multiline
+							minRows={5}
+							value={incluye}
+							onChange={(e) => setIncluye(e.target.value)}
+							error={!!errores.incluye}
+							helperText={errores.incluye || `${renglones.length} renglón${renglones.length === 1 ? "" : "es"}, en este orden.`}
+							inputProps={{ "data-testid": "pack-contenido-incluye" }}
+						/>
+						{actual.porDefecto && (
+							<Box>
+								<Button
+									size="small"
+									sx={{ textTransform: "none" }}
+									onClick={() => {
+										setSubtitulo(actual.porDefecto!.subtitulo);
+										setDescripcion(actual.porDefecto!.descripcion);
+										setIncluye(actual.porDefecto!.incluye.join("\n"));
+									}}
+								>
+									Volver al texto original
+								</Button>
+							</Box>
+						)}
+						<Typography variant="caption" color="text.secondary">
+							{actual.editado && actual.updatedAt
+								? `Último cambio: ${fecha(actual.updatedAt)}${actual.updatedBy ? ` (${actual.updatedBy})` : ""}.`
+								: "Sin cambios: se muestra el texto original."}
+						</Typography>
+					</Stack>
+				)}
+			</DialogContent>
+			<DialogActions>
+				<Button onClick={onClose} disabled={saving}>
+					Cancelar
+				</Button>
+				<Button variant="contained" onClick={guardar} disabled={!actual || !valido || sinCambios || saving}>
+					{saving ? <CircularProgress size={18} /> : "Guardar"}
+				</Button>
+			</DialogActions>
+		</Dialog>
+	);
+}
 
 // Configuración del worker: avisos por correo y exigencia del Pack Previsional. Se guarda en la base y rige desde la lectura siguiente.
 const RITMO_FABRICA = { separacionSeg: 60, frenoFallos: 2, frenoMinutos: 45 };
@@ -486,6 +651,8 @@ const CredencialesANSES = () => {
 	const [configOpen, setConfigOpen] = useState(false);
 	const [avisosOn, setAvisosOn] = useState<boolean | null>(null);
 	const cerrarConfig = useCallback(() => setConfigOpen(false), []);
+	const [ofertaOpen, setOfertaOpen] = useState(false);
+	const cerrarOferta = useCallback(() => setOfertaOpen(false), []);
 
 	useEffect(() => {
 		ansesCredentialsService
@@ -569,6 +736,14 @@ const CredencialesANSES = () => {
 						sx={{ textTransform: "none" }}
 					>
 						{avisosOn === null ? "Configuración" : avisosOn ? "Configuración · avisos encendidos" : "Configuración · avisos apagados"}
+					</Button>
+					<Button
+						variant="outlined"
+						startIcon={<ShoppingCart size={18} />}
+						onClick={() => setOfertaOpen(true)}
+						sx={{ textTransform: "none" }}
+					>
+						Oferta del pack
 					</Button>
 					<Button
 						variant="contained"
@@ -735,6 +910,7 @@ const CredencialesANSES = () => {
 
 			{/* Alta */}
 			<ConfigAvisosDialog open={configOpen} onClose={cerrarConfig} onSaved={(c) => setAvisosOn(c.avisos.enabled)} />
+			<PackContenidoDialog open={ofertaOpen} onClose={cerrarOferta} />
 
 			<Dialog open={createOpen} onClose={cerrarCrear} maxWidth="sm" fullWidth>
 				<DialogTitle>Nueva credencial de Mi ANSES</DialogTitle>
