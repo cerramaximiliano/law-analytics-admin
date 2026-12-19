@@ -28,7 +28,7 @@ import {
 	Tooltip,
 	Typography,
 } from "@mui/material";
-import { AddCircle, Folder2, Key, Pause, Play, Refresh, Refresh2, Setting2, ShoppingCart, Trash } from "iconsax-react";
+import { AddCircle, Chart, Folder2, Key, Pause, Play, Refresh, Refresh2, Setting2, ShoppingCart, Trash } from "iconsax-react";
 import { enqueueSnackbar } from "notistack";
 import MainCard from "components/MainCard";
 import ansesCredentialsService, {
@@ -37,6 +37,7 @@ import ansesCredentialsService, {
 	AnsesFolderOption,
 	AnsesWorkerConfig,
 	PackContenido,
+	PackUsoCuenta,
 } from "api/ansesCredentials";
 
 /** Deja solo números (hasta 11) y los muestra como XX-XXXXXXXX-X mientras se escribe. */
@@ -185,6 +186,108 @@ const AVISOS_TIPOS: { campo: "novedades" | "primeraLectura" | "claveRechazada"; 
 
 // Texto de la oferta del Pack Previsional: lo que muestran las tarjetas del pack en /plans y en la suscripción.
 // Solo es texto: qué habilita el pack lo decide el hub (previsionalPackService). Rige al instante.
+const dia = (v: string | null | undefined) =>
+	v
+		? new Date(v).toLocaleDateString("es-AR", {
+				day: "2-digit",
+				month: "2-digit",
+				year: "numeric",
+				timeZone: "America/Argentina/Buenos_Aires",
+		  })
+		: "—";
+
+// Uso del Pack Previsional por cuenta: bloques, clientes de Mi ANSES y casos del período en curso.
+function PackUsoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const [cuentas, setCuentas] = useState<PackUsoCuenta[] | null>(null);
+	const [cupos, setCupos] = useState<{ clientesPorBloque: number; casosPorBloque: number; guardadosPorBloque: number } | null>(null);
+
+	useEffect(() => {
+		if (!open) return;
+		setCuentas(null);
+		ansesCredentialsService
+			.getPackUso()
+			.then((r) => {
+				setCuentas(r.data.cuentas);
+				setCupos(r.data.cupos);
+			})
+			.catch((e) => {
+				enqueueSnackbar(mensajeError(e, "No se pudo leer el uso del pack"), { variant: "error" });
+				onClose();
+			});
+	}, [open, onClose]);
+
+	return (
+		<Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+			<DialogTitle>Uso del Pack Previsional</DialogTitle>
+			<DialogContent>
+				{!cuentas ? (
+					<Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
+						<CircularProgress size={28} />
+					</Box>
+				) : (
+					<Stack spacing={2} data-testid="pack-uso">
+						{cupos && (
+							<Typography variant="body2" color="text.secondary">
+								Cada bloque: {cupos.clientesPorBloque} clientes de Mi ANSES, {cupos.casosPorBloque} casos calculados por mes y{" "}
+								{cupos.guardadosPorBloque} cálculos guardados más. El mes de cada cuenta empieza el día en que contrató el pack.
+							</Typography>
+						)}
+						{cuentas.length === 0 ? (
+							<Alert severity="info">Ninguna cuenta tiene el pack, comprado ni habilitado.</Alert>
+						) : (
+							<TableContainer>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell>Cuenta</TableCell>
+											<TableCell align="right">Bloques</TableCell>
+											<TableCell>Desde</TableCell>
+											<TableCell align="right">Clientes de Mi ANSES</TableCell>
+											<TableCell align="right">Casos del período</TableCell>
+											<TableCell>Período</TableCell>
+											<TableCell align="right">Guardados extra</TableCell>
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{cuentas.map((c) => (
+											<TableRow key={c.userId} data-testid="pack-uso-fila">
+												<TableCell>
+													<Typography variant="body2">{c.email || c.userId}</Typography>
+													{!c.activo && <Chip size="small" label="Sin pack activo" sx={{ mt: 0.5 }} />}
+												</TableCell>
+												<TableCell align="right">
+													{c.bloques.total}
+													{c.bloques.otorgados > 0 && (
+														<Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+															{c.bloques.comprados} comprados · {c.bloques.otorgados} habilitados
+														</Typography>
+													)}
+												</TableCell>
+												<TableCell>{dia(c.desde)}</TableCell>
+												<TableCell align="right">
+													{c.clientes.usados} de {c.clientes.maximo}
+												</TableCell>
+												<TableCell align="right">{c.casos ? `${c.casos.usados} de ${c.casos.limite}` : "—"}</TableCell>
+												<TableCell>{c.casos ? `${dia(c.casos.desde)} al ${dia(c.casos.renuevaEl)}` : "—"}</TableCell>
+												<TableCell align="right">{c.guardadosExtra}</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Stack>
+				)}
+			</DialogContent>
+			<DialogActions>
+				<Button onClick={onClose} sx={{ textTransform: "none" }}>
+					Cerrar
+				</Button>
+			</DialogActions>
+		</Dialog>
+	);
+}
+
 function PackContenidoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
 	const [actual, setActual] = useState<PackContenido | null>(null);
 	const [subtitulo, setSubtitulo] = useState("");
@@ -349,6 +452,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	const [config, setConfig] = useState<AnsesWorkerConfig | null>(null);
 	const [form, setForm] = useState<AnsesAvisosConfig | null>(null);
 	const [exigirPack, setExigirPack] = useState(false);
+	const [cupos, setCupos] = useState({ clientesPorBloque: "10", casosPorBloque: "30", guardadosPorBloque: "10" });
 	const [venta, setVenta] = useState(false);
 	const [inmediatas, setInmediatas] = useState(true);
 	const [ritmo, setRitmo] = useState({ separacionSeg: "60", frenoFallos: "2", frenoMinutos: "45" });
@@ -365,6 +469,11 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				setConfig(r.data);
 				setForm(r.data.avisos);
 				setExigirPack(r.data.pack.exigir);
+				setCupos({
+					clientesPorBloque: String(r.data.pack.clientesPorBloque ?? 10),
+					casosPorBloque: String(r.data.pack.casosPorBloque ?? 30),
+					guardadosPorBloque: String(r.data.pack.guardadosPorBloque ?? 10),
+				});
 				setVenta(r.data.pack.venta === true);
 				setInmediatas(r.data.lecturas?.inmediatas !== false);
 				const rt = r.data.ritmo || RITMO_FABRICA;
@@ -384,6 +493,18 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 	};
 	const entero = (v: string, min: number, max: number) => /^\d+$/.test(v.trim()) && Number(v) >= min && Number(v) <= max;
 	const ritmoValido = entero(ritmo.separacionSeg, 0, 3600) && entero(ritmo.frenoFallos, 0, 20) && entero(ritmo.frenoMinutos, 1, 1440);
+	const cuposNum = {
+		clientesPorBloque: Number(cupos.clientesPorBloque),
+		casosPorBloque: Number(cupos.casosPorBloque),
+		guardadosPorBloque: Number(cupos.guardadosPorBloque),
+	};
+	const cuposValidos =
+		entero(cupos.clientesPorBloque, 1, 200) && entero(cupos.casosPorBloque, 1, 1000) && entero(cupos.guardadosPorBloque, 0, 1000);
+	const cuposSinCambios =
+		!!config &&
+		cuposNum.clientesPorBloque === (config.pack.clientesPorBloque ?? 10) &&
+		cuposNum.casosPorBloque === (config.pack.casosPorBloque ?? 30) &&
+		cuposNum.guardadosPorBloque === (config.pack.guardadosPorBloque ?? 10);
 	const ingresos = config?.ingresos;
 	const urlValida = !!form && /^https?:\/\/\S+$/.test(form.frontBaseUrl.trim());
 	const sinCambios =
@@ -391,6 +512,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 		!!config &&
 		JSON.stringify(form) === JSON.stringify(config.avisos) &&
 		exigirPack === config.pack.exigir &&
+		cuposSinCambios &&
 		venta === (config.pack.venta === true) &&
 		inmediatas === (config.lecturas?.inmediatas !== false) &&
 		JSON.stringify(ritmoNum) === JSON.stringify(config.ritmo || RITMO_FABRICA) &&
@@ -405,7 +527,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 			const r = await ansesCredentialsService.updateConfig({
 				avisos: form,
 				// La venta se envía solo si cambió: es un interruptor de otra colección del hub.
-				pack: venta === (config?.pack.venta === true) ? { exigir: exigirPack } : { exigir: exigirPack, venta },
+				pack: venta === (config?.pack.venta === true) ? { exigir: exigirPack, ...cuposNum } : { exigir: exigirPack, ...cuposNum, venta },
 				lecturas: { inmediatas },
 				ritmo: ritmoNum,
 				proxy,
@@ -598,6 +720,45 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 								manual). Lo ya leído se conserva y la lectura se retoma sola cuando la cuenta tiene el pack.
 							</Typography>
 						</Box>
+						<Box data-testid="pack-cupos">
+							<Typography variant="subtitle2" sx={{ mb: 1 }}>
+								Cupos por bloque del pack
+							</Typography>
+							<Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+								<TextField
+									label="Clientes de Mi ANSES"
+									size="small"
+									value={cupos.clientesPorBloque}
+									onChange={(e) => setCupos((c) => ({ ...c, clientesPorBloque: e.target.value }))}
+									error={!entero(cupos.clientesPorBloque, 1, 200)}
+									helperText="De 1 a 200"
+									inputProps={{ inputMode: "numeric", "data-testid": "cupo-clientes" }}
+								/>
+								<TextField
+									label="Casos calculados por mes"
+									size="small"
+									value={cupos.casosPorBloque}
+									onChange={(e) => setCupos((c) => ({ ...c, casosPorBloque: e.target.value }))}
+									error={!entero(cupos.casosPorBloque, 1, 1000)}
+									helperText="De 1 a 1000"
+									inputProps={{ inputMode: "numeric", "data-testid": "cupo-casos" }}
+								/>
+								<TextField
+									label="Cálculos guardados extra"
+									size="small"
+									value={cupos.guardadosPorBloque}
+									onChange={(e) => setCupos((c) => ({ ...c, guardadosPorBloque: e.target.value }))}
+									error={!entero(cupos.guardadosPorBloque, 0, 1000)}
+									helperText="De 0 a 1000"
+									inputProps={{ inputMode: "numeric", "data-testid": "cupo-guardados" }}
+								/>
+							</Stack>
+							<Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+								El mes de los casos empieza el día en que la cuenta contrató el pack. Recalcular el mismo caso no suma. Si bajás los
+								clientes, las claves que sobran dejan de leerse (se leen las más antiguas) y quedan «sin lugar en el Pack». Rige en un
+								minuto como mucho, en la app, la tarjeta del pack y el worker.
+							</Typography>
+						</Box>
 						{sinPack && sinPack.credenciales > 0 && (
 							<Alert severity={exigirPack ? "error" : "info"}>
 								{sinPack.credenciales === 1 ? "1 credencial activa" : `${sinPack.credenciales} credenciales activas`} de{" "}
@@ -622,7 +783,7 @@ function ConfigAvisosDialog({ open, onClose, onSaved }: { open: boolean; onClose
 				<Button
 					variant="contained"
 					onClick={guardar}
-					disabled={!form || saving || !urlValida || !ritmoValido || sinCambios}
+					disabled={!form || saving || !urlValida || !ritmoValido || !cuposValidos || sinCambios}
 					sx={{ textTransform: "none" }}
 				>
 					{saving ? "Guardando…" : "Guardar"}
@@ -653,6 +814,8 @@ const CredencialesANSES = () => {
 	const cerrarConfig = useCallback(() => setConfigOpen(false), []);
 	const [ofertaOpen, setOfertaOpen] = useState(false);
 	const cerrarOferta = useCallback(() => setOfertaOpen(false), []);
+	const [usoOpen, setUsoOpen] = useState(false);
+	const cerrarUso = useCallback(() => setUsoOpen(false), []);
 
 	useEffect(() => {
 		ansesCredentialsService
@@ -744,6 +907,9 @@ const CredencialesANSES = () => {
 						sx={{ textTransform: "none" }}
 					>
 						Oferta del pack
+					</Button>
+					<Button variant="outlined" startIcon={<Chart size={18} />} onClick={() => setUsoOpen(true)} sx={{ textTransform: "none" }}>
+						Uso del pack
 					</Button>
 					<Button
 						variant="contained"
@@ -911,6 +1077,7 @@ const CredencialesANSES = () => {
 			{/* Alta */}
 			<ConfigAvisosDialog open={configOpen} onClose={cerrarConfig} onSaved={(c) => setAvisosOn(c.avisos.enabled)} />
 			<PackContenidoDialog open={ofertaOpen} onClose={cerrarOferta} />
+			<PackUsoDialog open={usoOpen} onClose={cerrarUso} />
 
 			<Dialog open={createOpen} onClose={cerrarCrear} maxWidth="sm" fullWidth>
 				<DialogTitle>Nueva credencial de Mi ANSES</DialogTitle>
