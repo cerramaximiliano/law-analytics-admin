@@ -81,10 +81,32 @@ export interface PackContenidoResponse {
 export interface AnsesPackConfig {
 	// El worker no ingresa a Mi ANSES con claves de cuentas sin el Pack Previsional.
 	exigir: boolean;
+	// Cupos por bloque: claves de Mi ANSES, casos distintos calculados por período (mensual desde la contratación)
+	// y cálculos previsionales guardados que suma al plan. Los lee el hub (y el worker, los clientes) al minuto.
+	clientesPorBloque?: number;
+	casosPorBloque?: number;
+	guardadosPorBloque?: number;
 	// El pack se muestra y se vende en la app y en la página de planes (interruptor de integraciones del hub). null si no se pudo leer.
 	venta?: boolean | null;
 	// Informativo: credenciales activas de cuentas sin pack (las que dejarían de leerse). null si no se pudo calcular.
 	sinPack?: { credenciales: number; cuentas: number; total: number } | null;
+}
+
+/** Uso del Pack Previsional de una cuenta (GET /pack-uso). */
+export interface PackUsoCuenta {
+	userId: string;
+	email: string | null;
+	nombre: string | null;
+	activo: boolean;
+	bloques: { comprados: number; otorgados: number; total: number };
+	desde: string | null;
+	clientes: { usados: number; maximo: number; retenidos: number };
+	casos: { limite: number; usados: number; disponibles: number; desde: string; renuevaEl: string } | null;
+	guardadosExtra: number;
+}
+export interface PackUsoResponse {
+	success: boolean;
+	data: { cupos: { clientesPorBloque: number; casosPorBloque: number; guardadosPorBloque: number }; cuentas: PackUsoCuenta[] };
 }
 
 export interface AnsesLecturasConfig {
@@ -191,6 +213,9 @@ const ansesCredentialsService = {
 		proxy?: { enabled: boolean; volverADirecto: boolean };
 	}): Promise<ConfigResponse> {
 		return (await adminAxios.put(`${BASE}/config`, cambios)).data;
+	},
+	async getPackUso(): Promise<PackUsoResponse> {
+		return (await adminAxios.get(`${BASE}/pack-uso`)).data;
 	},
 	async getPackContenido(): Promise<PackContenidoResponse> {
 		return (await adminAxios.get(`${BASE}/pack-contenido`)).data;
