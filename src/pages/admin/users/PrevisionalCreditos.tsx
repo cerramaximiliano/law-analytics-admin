@@ -8,6 +8,8 @@ import {
 	Chip,
 	CircularProgress,
 	Stack,
+	Switch,
+	FormControlLabel,
 	Table,
 	TableBody,
 	TableCell,
@@ -27,6 +29,8 @@ import {
 	ConfigCreditos,
 	CuentaConCreditos,
 	DetalleCreditos,
+	OfertaCasos,
+	guardarOferta,
 	acreditarCreditos,
 	anularAcreditacion,
 	detalleCreditos,
@@ -42,10 +46,89 @@ const mensaje = (e: any, def: string) => e?.response?.data?.message || def;
 
 const PAQUETES = [1, 5, 10];
 
+type Fila = { casos: string; precioUsd: string; url: string };
+const FILAS_INICIALES: Fila[] = [
+	{ casos: "1", precioUsd: "9", url: "" },
+	{ casos: "5", precioUsd: "35", url: "" },
+	{ casos: "10", precioUsd: "59", url: "" },
+];
+const aFilas = (o: OfertaCasos): Fila[] =>
+	o.paquetes.length ? o.paquetes.map((p) => ({ casos: String(p.casos), precioUsd: String(p.precioUsd), url: p.url })) : FILAS_INICIALES;
+
+/** Oferta en la app: interruptor de venta y los paquetes con su enlace de pago de Stripe. */
+const OfertaForm = ({ inicial, onGuardada }: { inicial: OfertaCasos; onGuardada: (o: OfertaCasos) => void }) => {
+	const { enqueueSnackbar } = useSnackbar();
+	const [vender, setVender] = useState(inicial.vender);
+	const [filas, setFilas] = useState<Fila[]>(() => aFilas(inicial));
+	const [guardando, setGuardando] = useState(false);
+	const cambiar = (i: number, campo: keyof Fila, v: string) => setFilas((f) => f.map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
+	const guardar = async () => {
+		setGuardando(true);
+		try {
+			const paquetes = filas
+				.filter((f) => f.url.trim())
+				.map((f) => ({ casos: Number(f.casos), precioUsd: Number(f.precioUsd), url: f.url.trim() }));
+			onGuardada(await guardarOferta({ vender, paquetes }));
+			enqueueSnackbar("Oferta guardada", { variant: "success" });
+		} catch (e) {
+			enqueueSnackbar(mensaje(e, "No se pudo guardar la oferta"), { variant: "error" });
+		} finally {
+			setGuardando(false);
+		}
+	};
+	return (
+		<MainCard title="Oferta en la app">
+			<Stack spacing={1.5}>
+				<FormControlLabel
+					control={<Switch checked={vender} onChange={(e) => setVender(e.target.checked)} />}
+					label="Ofrecer la compra de casos en la app (aviso del pack, cálculos y Suscripción)"
+				/>
+				<Typography variant="caption" color="text.secondary">
+					Un paquete por enlace de pago de Stripe (pago único). Las filas sin enlace no se guardan. Apagado, los casos ya acreditados se
+					siguen usando.
+				</Typography>
+				{filas.map((f, i) => (
+					<Stack key={i} direction={{ xs: "column", md: "row" }} spacing={1.5}>
+						<TextField
+							label="Casos"
+							size="small"
+							type="number"
+							value={f.casos}
+							onChange={(e) => cambiar(i, "casos", e.target.value)}
+							sx={{ width: 110 }}
+						/>
+						<TextField
+							label="Precio (USD)"
+							size="small"
+							type="number"
+							value={f.precioUsd}
+							onChange={(e) => cambiar(i, "precioUsd", e.target.value)}
+							sx={{ width: 140 }}
+						/>
+						<TextField
+							label="Enlace de pago (https://…)"
+							size="small"
+							value={f.url}
+							onChange={(e) => cambiar(i, "url", e.target.value)}
+							sx={{ flex: 1 }}
+						/>
+					</Stack>
+				))}
+				<Box>
+					<Button variant="contained" disabled={guardando} onClick={guardar} data-testid="oferta-guardar">
+						{guardando ? "Guardando…" : "Guardar oferta"}
+					</Button>
+				</Box>
+			</Stack>
+		</MainCard>
+	);
+};
+
 const PrevisionalCreditos = () => {
 	const { enqueueSnackbar } = useSnackbar();
 	const [cuentas, setCuentas] = useState<CuentaConCreditos[]>([]);
 	const [config, setConfig] = useState<ConfigCreditos | null>(null);
+	const [oferta, setOferta] = useState<OfertaCasos | null>(null);
 	const [cargando, setCargando] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +148,7 @@ const PrevisionalCreditos = () => {
 			const r = await listarCreditos();
 			setCuentas(r.data);
 			setConfig(r.config);
+			setOferta(r.oferta);
 			setError(null);
 		} catch (e) {
 			setError(mensaje(e, "No se pudieron leer los casos acreditados"));
@@ -244,6 +328,8 @@ const PrevisionalCreditos = () => {
 					</Stack>
 				</MainCard>
 			)}
+
+			{oferta && <OfertaForm inicial={oferta} onGuardada={setOferta} />}
 
 			<MainCard title="Cuentas con casos acreditados" content={false}>
 				{error && (

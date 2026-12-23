@@ -45,9 +45,25 @@ export interface ConfigCreditos {
 	mesesVigencia: number;
 }
 
-export async function listarCreditos(): Promise<{ data: CuentaConCreditos[]; config: ConfigCreditos }> {
+/** Lo que se ofrece en la app: si se venden casos y los paquetes con su enlace de pago. */
+export interface PaqueteCasos {
+	casos: number;
+	precioUsd: number;
+	url: string;
+}
+export interface OfertaCasos {
+	vender: boolean;
+	paquetes: PaqueteCasos[];
+}
+
+export async function listarCreditos(): Promise<{ data: CuentaConCreditos[]; config: ConfigCreditos; oferta: OfertaCasos }> {
 	const res = await adminAxios.get("/api/previsional-creditos");
-	return { data: res.data.data, config: res.data.config };
+	return { data: res.data.data, config: res.data.config, oferta: res.data.oferta || { vender: false, paquetes: [] } };
+}
+
+export async function guardarOferta(oferta: OfertaCasos): Promise<OfertaCasos> {
+	const res = await adminAxios.put("/api/previsional-creditos/oferta", oferta);
+	return res.data.data;
 }
 
 export async function detalleCreditos(email: string): Promise<DetalleCreditos> {
