@@ -923,6 +923,13 @@ const admin: NavItemType = {
 					breadcrumbs: true,
 				},
 				{
+					id: "users-casos-previsionales",
+					title: "Casos previsionales",
+					type: "item",
+					url: "/admin/users/casos-previsionales",
+					breadcrumbs: true,
+				},
+				{
 					id: "support",
 					title: "Soporte",
 					type: "item",

@@ -142,6 +142,7 @@ const OnboardingAnalytics = Loadable(lazyWithRetry(() => import("pages/admin/use
 const UserResources = Loadable(lazyWithRetry(() => import("pages/admin/users/resources")));
 const UsersDashboard = Loadable(lazyWithRetry(() => import("pages/admin/users/dashboard")));
 const FeatureGrants = Loadable(lazyWithRetry(() => import("pages/admin/users/FeatureGrants")));
+const PrevisionalCreditos = Loadable(lazyWithRetry(() => import("pages/admin/users/PrevisionalCreditos")));
 const PrevisionalCatalogoCriterios = Loadable(lazyWithRetry(() => import("pages/admin/previsional/CatalogoCriterios")));
 
 // Recursos pages
@@ -1000,6 +1001,14 @@ export default function Routes() {
 							element: (
 								<AdminRoleGuard>
 									<FeatureGrants />
+								</AdminRoleGuard>
+							),
+						},
+						{
+							path: "users/casos-previsionales",
+							element: (
+								<AdminRoleGuard>
+									<PrevisionalCreditos />
 								</AdminRoleGuard>
 							),
 						},
