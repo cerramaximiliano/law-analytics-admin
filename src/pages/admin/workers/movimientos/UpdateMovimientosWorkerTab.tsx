@@ -24,10 +24,11 @@ import {
 	alpha,
 	Grid,
 } from "@mui/material";
-import { Refresh, TickCircle, CloseCircle, Setting2, Chart, ArrowUp, ArrowDown2, ArrowUp2, InfoCircle } from "iconsax-react";
+import { Refresh, TickCircle, CloseCircle, Setting2, Chart, ArrowUp, ArrowDown2, ArrowUp2, InfoCircle, Timer1 } from "iconsax-react";
 import { useSnackbar } from "notistack";
 import UpdateMovimientosService, { UpdateMovimientosWorkerConfig, UpdateMovimientosManagerConfig } from "api/updateMovimientos";
 import WorkerControlPanel from "components/WorkerControlPanel";
+import PlanPlazosSection from "./PlanPlazosSection";
 import { BRAND_BLUE, LIVE_GREEN, STALE_AMBER, headerBorder } from "themes/dashboardTokens";
 import { useTabParam } from "hooks/useTabParam";
 import { clickableProps } from "utils/a11y";
@@ -1222,6 +1223,7 @@ const SECTIONS = [
 	{ label: "Estado", value: "estado", icon: <Chart size={16} /> },
 	{ label: "Manager", value: "manager", icon: <ArrowUp size={16} /> },
 	{ label: "Workers", value: "workers", icon: <Setting2 size={16} /> },
+	{ label: "Plan por plazos", value: "plan", icon: <Timer1 size={16} /> },
 ];
 
 // Slugs de la sección en la URL (?tab=...). Espeja los `value` de SECTIONS.
@@ -1345,6 +1347,7 @@ export default function UpdateMovimientosWorkerTab() {
 				{section === "estado" && <EstadoSection r={r} manager={manager} />}
 				{section === "manager" && <ManagerSection manager={manager} r={r} onSaved={setManager} onWorkerSaved={upsertWorker} />}
 				{section === "workers" && <WorkersSection r={r} onSaved={upsertWorker} />}
+				{section === "plan" && <PlanPlazosSection workers={workers} onSaved={upsertWorker} />}
 			</Box>
 		</Stack>
 	);

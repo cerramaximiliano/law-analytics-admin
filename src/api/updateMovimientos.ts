@@ -56,8 +56,70 @@ export interface UpdateMovimientosWorkerConfig {
 		failed: number;
 		newMovimientos: number;
 	};
+	/** Plan de update por plazos entre hitos (pjn-workers-scraping, update-plan-worker). */
+	plan?: UpdatePlanConfig;
 	createdAt?: string;
 	updatedAt?: string;
+}
+
+export interface UpdatePlanPlazo {
+	n: number;
+	p50: number | null;
+	p75: number | null;
+	p90: number | null;
+}
+
+export interface UpdatePlanCorrida {
+	at: string;
+	dry: boolean;
+	turno: string;
+	ventanaDesde: string;
+	segmentos: number;
+	candidatas: number;
+	vencidas: number;
+	pendientesPrevias: number;
+	vencidasLiberadas: number;
+	cupo: number;
+	marcadas: number;
+	porEtapa: Record<string, { vencidas: number; antiguas?: number; cupo?: number; marcadas: number }>;
+	plazos: Record<string, { por: "juzgado" | "sala"; general: UpdatePlanPlazo; grupos: Record<string, UpdatePlanPlazo> }>;
+	muestra: { causa: string; etapa: string; grupo: string; transcurridos: number; umbralDias: number; p90: number }[];
+	duracionMs: number;
+}
+
+export interface UpdatePlanConfig {
+	enabled: boolean;
+	cupoDiario: number;
+	ventanaMeses: number;
+	minMuestra: number;
+	repetirCadaDias: number;
+	vencerPendienteDias: number;
+	maxAntiguedadDias?: number;
+	cron?: string;
+	ultimaCorrida?: UpdatePlanCorrida | null;
+}
+
+export interface UpdatePlanEstado {
+	fuero: string;
+	pendientes: number;
+	pendientesPorEtapa: Record<string, number>;
+	hechas24h: number;
+	hechas7d: number;
+	conNovedad7d: number;
+	liberadas7d: number;
+	ultimasHechas: {
+		_id: string;
+		causa: string;
+		caratula?: string;
+		juzgado?: number;
+		sala?: number;
+		etapaPlan?: string;
+		grupo?: string;
+		transcurridos?: number;
+		hechoAt?: string;
+		movimientosNuevos: number;
+		etapaActual: string | null;
+	}[];
 }
 
 export interface ManagerFueroState {
@@ -115,6 +177,16 @@ const UpdateMovimientosService = {
 
 	async getManagerConfig(): Promise<UpdateMovimientosManagerConfig> {
 		const res = await workersAxios.get<{ success: boolean; data: UpdateMovimientosManagerConfig }>(BASE + "/manager");
+		return res.data.data;
+	},
+
+	async getPlanEstado(fuero: string): Promise<UpdatePlanEstado> {
+		const res = await workersAxios.get<{ success: boolean; data: UpdatePlanEstado }>(`${BASE}/plan/${fuero}/estado`);
+		return res.data.data;
+	},
+
+	async updatePlan(id: string, plan: Partial<UpdatePlanConfig>): Promise<UpdateMovimientosWorkerConfig> {
+		const res = await workersAxios.put<{ success: boolean; data: UpdateMovimientosWorkerConfig }>(`${BASE}/${id}`, { plan });
 		return res.data.data;
 	},
 
