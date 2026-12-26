@@ -81,7 +81,7 @@ const FeatureGrantsPage: React.FC = () => {
 	const [total, setTotal] = useState(0);
 	const [page, setPage] = useState(0);
 	const [rowsPerPage, setRowsPerPage] = useState(10);
-	const [filterFeature, setFilterFeature] = useState<KnownFeature | "">(DEFAULT_FEATURE);
+	const [filterFeature, setFilterFeature] = useState<KnownFeature | "">("");
 	const [knownFeatures, setKnownFeatures] = useState<KnownFeature[]>([DEFAULT_FEATURE]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
