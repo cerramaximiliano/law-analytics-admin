@@ -1,4 +1,4 @@
-// Casos de liquidación previsional sueltos (prueba, 23/12/2026): acreditación manual al recibir el pago.
+// Casos de liquidación previsional sueltos: precios de la oferta, compras acreditadas solas y acreditación manual.
 // Hub: admin-api /api/previsional-creditos (services/previsionalCreditosService.js).
 import adminAxios from "utils/adminAxios";
 
@@ -45,15 +45,17 @@ export interface ConfigCreditos {
 	mesesVigencia: number;
 }
 
-/** Lo que se ofrece en la app: si se venden casos y los paquetes con su enlace de pago. */
+/** Lo que se ofrece en la app. El precio se define en el hub: por defecto (`paquetes`) y, opcional, por plan (`porPlan`). */
 export interface PaqueteCasos {
 	casos: number;
 	precioUsd: number;
-	url: string;
 }
+export type PlanId = "free" | "standard" | "pro" | "premium";
 export interface OfertaCasos {
 	vender: boolean;
 	paquetes: PaqueteCasos[];
+	stripeProductId?: { development?: string; production?: string };
+	porPlan?: Partial<Record<PlanId, PaqueteCasos[]>>;
 }
 
 export async function listarCreditos(): Promise<{ data: CuentaConCreditos[]; config: ConfigCreditos; oferta: OfertaCasos }> {

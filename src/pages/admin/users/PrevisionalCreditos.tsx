@@ -30,6 +30,7 @@ import {
 	CuentaConCreditos,
 	DetalleCreditos,
 	OfertaCasos,
+	PaqueteCasos,
 	guardarOferta,
 	acreditarCreditos,
 	anularAcreditacion,
@@ -46,29 +47,67 @@ const mensaje = (e: any, def: string) => e?.response?.data?.message || def;
 
 const PAQUETES = [1, 5, 10];
 
-type Fila = { casos: string; precioUsd: string; url: string };
+type Fila = { casos: string; precioUsd: string };
 const FILAS_INICIALES: Fila[] = [
-	{ casos: "1", precioUsd: "9", url: "" },
-	{ casos: "5", precioUsd: "35", url: "" },
-	{ casos: "10", precioUsd: "59", url: "" },
+	{ casos: "1", precioUsd: "9" },
+	{ casos: "5", precioUsd: "35" },
+	{ casos: "10", precioUsd: "59" },
 ];
-const aFilas = (o: OfertaCasos): Fila[] =>
-	o.paquetes.length ? o.paquetes.map((p) => ({ casos: String(p.casos), precioUsd: String(p.precioUsd), url: p.url })) : FILAS_INICIALES;
+const aFilas = (p: PaqueteCasos[] | undefined, porDefecto: Fila[] = []): Fila[] =>
+	p?.length ? p.map((x) => ({ casos: String(x.casos), precioUsd: String(x.precioUsd) })) : porDefecto;
+const aPaquetes = (f: Fila[]): PaqueteCasos[] =>
+	f
+		.filter((x) => x.casos.trim() && x.precioUsd.trim())
+		.map((x) => ({ casos: Number(x.casos), precioUsd: Number(x.precioUsd.replace(",", ".")) }));
 
-/** Oferta en la app: interruptor de venta y los paquetes con su enlace de pago de Stripe. */
+const LISTAS = [
+	{ clave: "defecto", nombre: "Por defecto" },
+	{ clave: "free", nombre: "Gratuito" },
+	{ clave: "standard", nombre: "Estándar" },
+	{ clave: "pro", nombre: "Pro" },
+	{ clave: "premium", nombre: "Premium" },
+] as const;
+type Lista = (typeof LISTAS)[number]["clave"];
+
+/**
+ * Oferta en la app. El precio se define acá: la página de pago se arma con estos importes al momento de comprar.
+ * «Por defecto» vale para todos los planes; un plan con paquetes propios (guardados en su documento de planes) usa los suyos.
+ */
 const OfertaForm = ({ inicial, onGuardada }: { inicial: OfertaCasos; onGuardada: (o: OfertaCasos) => void }) => {
 	const { enqueueSnackbar } = useSnackbar();
 	const [vender, setVender] = useState(inicial.vender);
-	const [filas, setFilas] = useState<Fila[]>(() => aFilas(inicial));
+	const [lista, setLista] = useState<Lista>("defecto");
+	const [filas, setFilas] = useState<Record<Lista, Fila[]>>(() => ({
+		defecto: aFilas(inicial.paquetes, FILAS_INICIALES),
+		free: aFilas(inicial.porPlan?.free),
+		standard: aFilas(inicial.porPlan?.standard),
+		pro: aFilas(inicial.porPlan?.pro),
+		premium: aFilas(inicial.porPlan?.premium),
+	}));
+	const [producto, setProducto] = useState({
+		development: inicial.stripeProductId?.development || "",
+		production: inicial.stripeProductId?.production || "",
+	});
 	const [guardando, setGuardando] = useState(false);
-	const cambiar = (i: number, campo: keyof Fila, v: string) => setFilas((f) => f.map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
+	const actuales = filas[lista];
+	const poner = (f: Fila[]) => setFilas((t) => ({ ...t, [lista]: f }));
+	const cambiar = (i: number, campo: keyof Fila, v: string) => poner(actuales.map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
 	const guardar = async () => {
 		setGuardando(true);
 		try {
-			const paquetes = filas
-				.filter((f) => f.url.trim())
-				.map((f) => ({ casos: Number(f.casos), precioUsd: Number(f.precioUsd), url: f.url.trim() }));
-			onGuardada(await guardarOferta({ vender, paquetes }));
+			const guardada = await guardarOferta({
+				vender,
+				paquetes: aPaquetes(filas.defecto),
+				stripeProductId: { development: producto.development.trim(), production: producto.production.trim() },
+				// Una lista vacía le quita al plan su precio propio: vuelve al de por defecto.
+				porPlan: {
+					free: aPaquetes(filas.free),
+					standard: aPaquetes(filas.standard),
+					pro: aPaquetes(filas.pro),
+					premium: aPaquetes(filas.premium),
+				},
+			});
+			onGuardada(guardada);
 			enqueueSnackbar("Oferta guardada", { variant: "success" });
 		} catch (e) {
 			enqueueSnackbar(mensaje(e, "No se pudo guardar la oferta"), { variant: "error" });
@@ -77,18 +116,37 @@ const OfertaForm = ({ inicial, onGuardada }: { inicial: OfertaCasos; onGuardada:
 		}
 	};
 	return (
-		<MainCard title="Oferta en la app">
+		<MainCard title="Oferta y precios en la app">
 			<Stack spacing={1.5}>
 				<FormControlLabel
 					control={<Switch checked={vender} onChange={(e) => setVender(e.target.checked)} />}
 					label="Ofrecer la compra de casos en la app (aviso del pack, cálculos y Suscripción)"
 				/>
 				<Typography variant="caption" color="text.secondary">
-					Un paquete por enlace de pago de Stripe (pago único). Las filas sin enlace no se guardan. Apagado, los casos ya acreditados se
-					siguen usando.
+					El precio se define acá, no en Stripe: un cambio rige en la compra siguiente. Apagado, los casos ya acreditados se siguen usando.
 				</Typography>
-				{filas.map((f, i) => (
-					<Stack key={i} direction={{ xs: "column", md: "row" }} spacing={1.5}>
+				<Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+					{LISTAS.map((l) => {
+						const propios = l.clave !== "defecto" && aPaquetes(filas[l.clave]).length > 0;
+						return (
+							<Chip
+								key={l.clave}
+								label={propios ? `${l.nombre} · precio propio` : l.nombre}
+								color={lista === l.clave ? "primary" : "default"}
+								variant={lista === l.clave ? "filled" : "outlined"}
+								onClick={() => setLista(l.clave)}
+								data-testid={`oferta-lista-${l.clave}`}
+							/>
+						);
+					})}
+				</Stack>
+				{lista !== "defecto" && !actuales.length && (
+					<Typography variant="body2" color="text.secondary">
+						Este plan usa los precios por defecto. Agregá un paquete para darle un precio propio.
+					</Typography>
+				)}
+				{actuales.map((f, i) => (
+					<Stack key={i} direction="row" spacing={1.5} alignItems="center">
 						<TextField
 							label="Casos"
 							size="small"
@@ -105,15 +163,40 @@ const OfertaForm = ({ inicial, onGuardada }: { inicial: OfertaCasos; onGuardada:
 							onChange={(e) => cambiar(i, "precioUsd", e.target.value)}
 							sx={{ width: 140 }}
 						/>
-						<TextField
-							label="Enlace de pago (https://…)"
-							size="small"
-							value={f.url}
-							onChange={(e) => cambiar(i, "url", e.target.value)}
-							sx={{ flex: 1 }}
-						/>
+						<Typography variant="caption" color="text.secondary" sx={{ minWidth: 110 }}>
+							{Number(f.casos) > 0 && Number(f.precioUsd) > 0 ? `USD ${(Number(f.precioUsd) / Number(f.casos)).toFixed(2)} por caso` : ""}
+						</Typography>
+						<Button size="small" color="error" onClick={() => poner(actuales.filter((_, j) => j !== i))}>
+							Quitar
+						</Button>
 					</Stack>
 				))}
+				<Box>
+					<Button size="small" disabled={actuales.length >= 6} onClick={() => poner([...actuales, { casos: "", precioUsd: "" }])}>
+						Agregar paquete
+					</Button>
+				</Box>
+				<Stack direction={{ xs: "column", md: "row" }} spacing={1.5}>
+					<TextField
+						label="Producto de Stripe (producción, opcional)"
+						size="small"
+						placeholder="prod_…"
+						value={producto.production}
+						onChange={(e) => setProducto((p) => ({ ...p, production: e.target.value }))}
+						sx={{ flex: 1 }}
+					/>
+					<TextField
+						label="Producto de Stripe (prueba, opcional)"
+						size="small"
+						placeholder="prod_…"
+						value={producto.development}
+						onChange={(e) => setProducto((p) => ({ ...p, development: e.target.value }))}
+						sx={{ flex: 1 }}
+					/>
+				</Stack>
+				<Typography variant="caption" color="text.secondary">
+					Con el producto cargado, los cobros quedan agrupados bajo ese producto en Stripe. Sin él, cada cobro lleva su propio nombre.
+				</Typography>
 				<Box>
 					<Button variant="contained" disabled={guardando} onClick={guardar} data-testid="oferta-guardar">
 						{guardando ? "Guardando…" : "Guardar oferta"}
