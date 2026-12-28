@@ -432,6 +432,8 @@ const SocialStudio = () => {
 	const [clips, setClips] = useState<ClipInfo[]>([]);
 	const [introClip, setIntroClip] = useState<string>("");
 	const [cierreClip, setCierreClip] = useState<string>("");
+	// Frase del clip de cierre con texto (logo-cta). Vacía = la del clip («Probala gratis»). Se guarda con el post.
+	const [cierreTexto, setCierreTexto] = useState<string>("");
 	// Música embebida en el mp4. "" = video mudo.
 	const [audios, setAudios] = useState<AudioInfo[]>([]);
 	const [audioPista, setAudioPista] = useState<string>("");
@@ -786,6 +788,7 @@ const SocialStudio = () => {
 				pie: pie || undefined,
 				intro: introClip || undefined,
 				cierre: cierreClip || undefined,
+				cierreTexto: cierreTexto.trim() || undefined,
 				audio: audioPista || undefined,
 				duracionSeg: duracionVideo ? Number(duracionVideo) : undefined,
 			});
@@ -901,6 +904,7 @@ const SocialStudio = () => {
 					contenido,
 					caption,
 					animacion,
+					cierreTexto: cierreTexto.trim() || null,
 					estilo: estilo || null,
 					composicion: composicion || null,
 					pie: pie || null,
@@ -916,6 +920,7 @@ const SocialStudio = () => {
 					contenido,
 					caption,
 					animacion,
+					cierreTexto: cierreTexto.trim() || undefined,
 					estilo: estilo || undefined,
 					composicion: composicion || undefined,
 					pie: pie || undefined,
@@ -947,6 +952,7 @@ const SocialStudio = () => {
 		setEstilo(post.estilo || "");
 		setComposicion(post.composicion || "");
 		setPie(post.pie || "");
+		setCierreTexto(post.cierreTexto || "");
 		setContenido(post.contenido);
 		setEditandoId(post._id);
 		setEstadoPost(post.estado);
@@ -1065,6 +1071,7 @@ const SocialStudio = () => {
 		setWarnings([]);
 		setEditandoId(null);
 		setEstadoPost(null);
+		setCierreTexto("");
 	};
 
 	const setCampo = (field: string, value: unknown) => setContenido((prev) => ({ ...prev, [field]: value }));
@@ -1514,6 +1521,18 @@ const SocialStudio = () => {
 													</Select>
 												</FormControl>
 											</Stack>
+										)}
+										{cierreClip === "logo-cta" && (
+											<TextField
+												size="small"
+												fullWidth
+												label="Frase de cierre"
+												placeholder="Probala gratis"
+												value={cierreTexto}
+												onChange={(e) => setCierreTexto(e.target.value.slice(0, 28))}
+												inputProps={{ maxLength: 28, "data-testid": "social-cierre-texto" }}
+												helperText={`${cierreTexto.length}/28 · vacía, el cierre dice «Probala gratis». Se guarda con el post.`}
+											/>
 										)}
 										{(introClip || cierreClip) && (
 											<Typography variant="caption" color="text.secondary">
