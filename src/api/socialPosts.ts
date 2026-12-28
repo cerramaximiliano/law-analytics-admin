@@ -191,6 +191,8 @@ export interface SocialPost {
 	/** Pie de marca: con el contenido, siempre abajo, o sin pie. */
 	pie?: string | null;
 	duracionSeg?: number | null;
+	/** Frase del clip de cierre del video (reemplaza «Probala gratis»). Null = la del clip. */
+	cierreTexto?: string | null;
 	generacion?: GeneracionMeta;
 	creadoPor: string | null;
 	createdAt: string;
@@ -421,6 +423,8 @@ export const renderVideo = async (params: {
 	intro?: string;
 	/** Clip de marca después del post (id de ClipInfo). */
 	cierre?: string;
+	/** Frase del clip de cierre (hasta 28 caracteres). Vacía = la del clip. */
+	cierreTexto?: string;
 	/** Pista de música (id de AudioInfo); el renderer la loopea con fade de salida. */
 	audio?: string;
 }): Promise<VideoResponse> => {
@@ -471,6 +475,7 @@ export const createPost = async (payload: {
 	estilo?: string;
 	composicion?: string;
 	pie?: string;
+	cierreTexto?: string;
 	usage?: { model: string; inputTokens: number; outputTokens: number };
 }): Promise<SocialPost> => {
 	const res = await mktAxios.post("/api/social/posts", payload);
@@ -491,6 +496,7 @@ export const updatePost = async (
 			| "estado"
 			| "animacion"
 			| "duracionSeg"
+			| "cierreTexto"
 			| "estilo"
 			| "composicion"
 			| "pie"
@@ -530,6 +536,7 @@ export const renderVideoSavedPost = async (
 		pie?: string;
 		intro?: string;
 		cierre?: string;
+		cierreTexto?: string;
 		audio?: string;
 	} = {},
 ): Promise<VideoResponse> => {
