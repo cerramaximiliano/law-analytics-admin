@@ -2,21 +2,25 @@
  * Estado de Portales — vista unificada de la salud de los portales judiciales
  * que scrapean los workers del ecosistema:
  *
- *   - PJN  → portal-incidents (pjn-mis-causas)
- *   - SCBA → scba-system-state + scba-site-incidents (scba-workers)
+ *   - PJN  → portal-incidents (pjn-mis-causas) + pjn-site-incidents (mantenimientos)
+ *   - SCBA → scba-system-state + scba-site-incidents + portal-degradations (scba-workers)
  *   - MEV  → mev-system-state + mev-site-incidents (mev-workers)
  *
  * Consume el dominio /api/portales del admin-api, que normaliza los tres
- * formatos a un shape único. Cards de estado actual + historial paginado.
+ * formatos a un shape único. Cards de estado actual + historial filtrable; cada
+ * incidente abre los usuarios que se quedaron sin actualizar y el texto para
+ * responderles (IncidentImpactDialog).
  */
 import { useCallback, useEffect, useState } from "react";
 import {
 	Alert,
 	Box,
+	Button,
 	Chip,
 	CircularProgress,
 	Grid,
 	IconButton,
+	MenuItem,
 	Stack,
 	Tab,
 	Table,
@@ -27,12 +31,14 @@ import {
 	TablePagination,
 	TableRow,
 	Tabs,
+	TextField,
 	Tooltip,
 	Typography,
 } from "@mui/material";
 import { Refresh, Health, Warning2, CloudCross } from "iconsax-react";
 import MainCard from "components/MainCard";
-import { getPortalesStatus, getPortalIncidents, NormalizedIncident, PortalKey, PortalState } from "api/portales";
+import { getPortalesStatus, getPortalIncidents, IncidentKind, NormalizedIncident, PortalKey, PortalState } from "api/portales";
+import IncidentImpactDialog from "./IncidentImpactDialog";
 
 // ── Helpers ──
 
@@ -65,8 +71,16 @@ function fmtDuration(ms: number | null | undefined, startedAt?: string | null, a
 	return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
+const KINDS: Record<IncidentKind, { label: string; color: "info" | "error" | "warning" }> = {
+	mantenimiento: { label: "Mantenimiento", color: "info" },
+	caida: { label: "Caída", color: "error" },
+	degradado: { label: "Degradado", color: "warning" },
+};
+
 function statusChip(status: PortalState["status"]) {
 	if (status === "healthy") return <Chip label="Operativo" color="success" size="small" />;
+	if (status === "maintenance") return <Chip label="En mantenimiento" color="info" size="small" />;
+	if (status === "degraded") return <Chip label="Degradado" color="warning" size="small" />;
 	if (status === "down") return <Chip label="Caído" color="error" size="small" />;
 	return <Chip label="Desconocido" color="default" size="small" variant="outlined" />;
 }
@@ -75,7 +89,7 @@ function statusChip(status: PortalState["status"]) {
 
 function PortalCard({ state }: { state: PortalState }) {
 	const meta = PORTAL_LABELS[state.portal];
-	const down = state.status === "down";
+	const down = state.status === "down" || state.status === "maintenance" || state.status === "degraded";
 	const icon = down ? (
 		<CloudCross size={28} color="#dc2626" />
 	) : state.status === "healthy" ? (
@@ -104,7 +118,7 @@ function PortalCard({ state }: { state: PortalState }) {
 				<Row label="Último éxito" value={fmtDate(state.lastSuccessAt)} />
 				{down && (
 					<>
-						<Row label="Caído desde" value={fmtDate(state.activeIncident?.startedAt || state.firstFailureAt)} strong />
+						<Row label="Desde" value={fmtDate(state.activeIncident?.startedAt || state.firstFailureAt)} strong />
 						<Row label="Duración" value={fmtDuration(null, state.activeIncident?.startedAt || state.firstFailureAt, true)} strong />
 						<Row label="Detectado por" value={state.activeIncident?.detectedBy || "—"} />
 						{state.consecutiveFailures > 0 && <Row label="Checks fallidos" value={String(state.consecutiveFailures)} />}
@@ -113,7 +127,7 @@ function PortalCard({ state }: { state: PortalState }) {
 				)}
 				{!down && state.lastResolvedIncident && (
 					<Row
-						label="Última caída"
+						label="Último incidente"
 						value={`${fmtDate(state.lastResolvedIncident.startedAt)} (${fmtDuration(state.lastResolvedIncident.durationMs)})`}
 					/>
 				)}
@@ -148,6 +162,11 @@ export default function PortalesStatusPage() {
 	const [page, setPage] = useState(0);
 	const [limit, setLimit] = useState(20);
 	const [total, setTotal] = useState(0);
+	const [kind, setKind] = useState<IncidentKind | "">("");
+	const [desde, setDesde] = useState("");
+	const [hasta, setHasta] = useState("");
+	const [incidentsError, setIncidentsError] = useState<string | null>(null);
+	const [selected, setSelected] = useState<NormalizedIncident | null>(null);
 
 	const loadStatus = useCallback(async () => {
 		try {
@@ -164,16 +183,18 @@ export default function PortalesStatusPage() {
 	const loadIncidents = useCallback(async () => {
 		setIncidentsLoading(true);
 		try {
-			const data = await getPortalIncidents(tab, { page: page + 1, limit });
+			setIncidentsError(null);
+			const data = await getPortalIncidents(tab, { page: page + 1, limit, kind, desde, hasta });
 			setIncidents(data.items);
 			setTotal(data.pagination.total);
-		} catch {
+		} catch (e: any) {
+			setIncidentsError(e?.response?.data?.message || e?.message || "Error cargando el historial");
 			setIncidents([]);
 			setTotal(0);
 		} finally {
 			setIncidentsLoading(false);
 		}
-	}, [tab, page, limit]);
+	}, [tab, page, limit, kind, desde, hasta]);
 
 	useEffect(() => {
 		loadStatus();
@@ -249,29 +270,78 @@ export default function PortalesStatusPage() {
 						</Tabs>
 					}
 				>
+					<Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} mb={2}>
+						<TextField
+							select
+							size="small"
+							label="Tipo"
+							value={kind}
+							onChange={(e) => {
+								setKind(e.target.value as IncidentKind | "");
+								setPage(0);
+							}}
+							sx={{ minWidth: 170 }}
+						>
+							<MenuItem value="">Todos</MenuItem>
+							{(Object.keys(KINDS) as IncidentKind[]).map((k) => (
+								<MenuItem key={k} value={k}>
+									{KINDS[k].label}
+								</MenuItem>
+							))}
+						</TextField>
+						<TextField
+							size="small"
+							type="date"
+							label="Desde"
+							InputLabelProps={{ shrink: true }}
+							value={desde}
+							onChange={(e) => {
+								setDesde(e.target.value);
+								setPage(0);
+							}}
+						/>
+						<TextField
+							size="small"
+							type="date"
+							label="Hasta"
+							InputLabelProps={{ shrink: true }}
+							value={hasta}
+							onChange={(e) => {
+								setHasta(e.target.value);
+								setPage(0);
+							}}
+						/>
+					</Stack>
+					{incidentsError && (
+						<Alert severity="error" sx={{ mb: 2 }}>
+							{incidentsError}
+						</Alert>
+					)}
 					<TableContainer>
 						<Table size="small">
 							<TableHead>
 								<TableRow>
 									<TableCell>Estado</TableCell>
+									<TableCell>Tipo</TableCell>
 									<TableCell>Inicio</TableCell>
 									<TableCell>Fin</TableCell>
 									<TableCell>Duración</TableCell>
 									<TableCell>Detectado por</TableCell>
 									<TableCell>Resuelto por</TableCell>
 									<TableCell>Detalle</TableCell>
+									<TableCell align="right">Usuarios</TableCell>
 								</TableRow>
 							</TableHead>
 							<TableBody>
 								{incidentsLoading ? (
 									<TableRow>
-										<TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+										<TableCell colSpan={9} align="center" sx={{ py: 4 }}>
 											<CircularProgress size={24} />
 										</TableCell>
 									</TableRow>
 								) : incidents.length === 0 ? (
 									<TableRow>
-										<TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+										<TableCell colSpan={9} align="center" sx={{ py: 4 }}>
 											<Typography variant="body2" color="text.secondary">
 												Sin incidentes registrados para {PORTAL_LABELS[tab].title}
 											</Typography>
@@ -287,6 +357,9 @@ export default function PortalesStatusPage() {
 													<Chip label="Resuelto" color="success" size="small" variant="outlined" />
 												)}
 											</TableCell>
+											<TableCell>
+												<Chip label={KINDS[inc.kind].label} color={KINDS[inc.kind].color} size="small" variant="outlined" />
+											</TableCell>
 											<TableCell>{fmtDate(inc.startedAt)}</TableCell>
 											<TableCell>{fmtDate(inc.endedAt)}</TableCell>
 											<TableCell>{fmtDuration(inc.durationMs, inc.startedAt, inc.active)}</TableCell>
@@ -299,6 +372,11 @@ export default function PortalesStatusPage() {
 														{inc.message || "—"}
 													</Typography>
 												</Tooltip>
+											</TableCell>
+											<TableCell align="right">
+												<Button size="small" onClick={() => setSelected(inc)}>
+													Ver impacto
+												</Button>
 											</TableCell>
 										</TableRow>
 									))
@@ -321,6 +399,8 @@ export default function PortalesStatusPage() {
 					/>
 				</MainCard>
 			</Grid>
+
+			<IncidentImpactDialog incident={selected} onClose={() => setSelected(null)} />
 		</Grid>
 	);
 }
